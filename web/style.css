@@ -34,3 +34,4 @@ td { padding:2px 3px; } .feet input, #keepouts input, #keepouts select, #parts i
 #pop .line { display:flex; gap:6px; align-items:center; } #pop .line + .line { margin-top:6px; } #pop .line span { width:58px; color:var(--soft); font-size:12px; }
 #keepouts th:nth-child(2) { width:92px; }
 #partFeet > div { margin-top:8px; } h3 { font-size:12px; font-weight:600; margin:10px 0 2px; } #partFeet .feet { margin-bottom:6px; }
+h1 { margin:0; padding:12px 16px 0; font-size:17px; font-weight:700; }

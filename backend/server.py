@@ -177,7 +177,7 @@ if __name__ == '__main__':
     a = ap.parse_args()
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), Handler)
     url = f'http://localhost:{a.port}/'
-    print(f'Headpost designer: {url}  (Ctrl-C to stop)', flush=True)
+    print(f'StrapWorks: {url}  (Ctrl-C to stop)', flush=True)
     if a.open:
         webbrowser.open(url)
     try:

@@ -1,4 +1,4 @@
-# Headpost designer
+# StrapWorks
 
 Design a titanium headpost that conforms to a skull, from a CT scan (STL). Runs locally in the browser. Exports STEP for machining and STL for 3D printing.
 

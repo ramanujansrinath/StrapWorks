@@ -133,7 +133,7 @@ def write(m, path):
     out = np.zeros(len(v), [('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')])
     out['n'], out['v'] = n, v
     with open(path, 'wb') as f:
-        f.write(b'Headpost designer, units mm'.ljust(80) + np.uint32(len(v)).tobytes() + out.tobytes())
+        f.write(b'StrapWorks, units mm'.ljust(80) + np.uint32(len(v)).tobytes() + out.tobytes())
     return len(v)
 
 
