@@ -43,3 +43,7 @@ Opens http://localhost:8765. Load your skull with **Open STL…**, or put it in 
 - **Fit:** clearance to bone, minimum bone thickness, how tight a valley to span
 
 The post shape is fixed; it is defined in `backend/post.py`.
+
+## License
+
+[MIT](LICENSE)
