@@ -1,0 +1,44 @@
+output/
+.DS_Store
+.venv
+.claude
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Flask
+instance/
+.webassets-cache
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Node / UI
+node_modules/
+npm-debug.log*
+.eslintcache
+coverage/
+
+# Built by "npm run build" (also run by "npm start"); index.html and style.css are source
+web/app.js
+web/worker.js
+web/*.map
+
+# Logs, temporary files, editors
+*.log
+*.tmp
+*.swp
+.vscode/
+.idea/
+
+# Skull scans and part STLs: kept local, not published
+reference/*.[sS][tT][lL]

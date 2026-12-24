@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Headpost designer</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="view">
+  <canvas id="canvas"></canvas>
+  <div id="views">
+    <button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button><button data-view="post">Along post</button>
+    <button id="skullToggle">Hide skull</button>
+    <label><input type="checkbox" id="ghost"> See-through skull</label>
+  </div>
+  <div id="help">
+    <b>Drag post</b> move &nbsp; <b>Drag foot</b> swing &nbsp; <b>Shift-drag post</b> tilt &nbsp; <b>Shift-drag foot</b> rotate all<br>
+    <b>Click skull</b> add chamber, pedestal base or keep-out &nbsp; <b>Drag elsewhere</b> orbit &nbsp; <b>Right-drag</b> pan &nbsp; <b>Scroll</b> zoom
+  </div>
+  <div id="pop" hidden></div>
+  <div id="busy">Loading skull…</div>
+</main>
+<aside>
+  <section>
+    <h2>Skull</h2>
+    <div class="row"><select id="skulls" aria-label="Skull file"></select><button id="openSkull">Open STL…</button></div>
+    <input type="file" id="skullFile" accept=".stl" hidden>
+    <div class="row"><label for="scale">File units</label>
+      <select id="scale"><option value="1">mm</option><option value="0.03937007874015748">mm × 25.4</option><option value="25.4">inches</option><option value="10">cm</option><option value="1000">m</option></select></div>
+    <p id="size" class="note"></p>
+  </section>
+  <section>
+    <h2>Feet</h2>
+    <table id="feet" class="feet"><thead><tr><th></th><th>Angle°</th><th>Holes</th><th title="Hub edge to centre of first hole, mm">First gap</th><th title="Centre to centre, mm">Between</th><th title="Second-last to last hole, mm. Blank = same as Between">Last gap</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row"><button id="addFoot">Add foot</button><button id="even">Space evenly</button></div>
+  </section>
+  <section>
+    <h2>Chambers and pedestal bases</h2>
+    <p class="note">Click the skull to build one in. Drag to move it, shift-drag to tilt it. Screws in the feet move out of its way. It can have feet of its own.</p>
+    <table id="parts" hidden><thead><tr><th></th><th>Part</th><th colspan="2" title="From the skull normal">Tilt°</th><th title="Turns the angled holes">Turn°</th><th title="From the bone to the flat top, at the centre, along the part's axis">Height at centre</th><th></th></tr></thead><tbody></tbody></table>
+    <div id="partFeet"></div>
+  </section>
+  <section>
+    <h2>Keep-outs</h2>
+    <p class="note">Click the skull to mark a place to avoid. Drag a marking to move it.</p>
+    <table id="keepouts" hidden><thead><tr><th></th><th>Shape</th><th title="Radius of a circle, side of a square">Radius / side</th><th>Turn°</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row"><label for="margin">Extra margin around all, mm</label><input id="margin" type="number" min="0" step="0.5" value="0"></div>
+  </section>
+  <section>
+    <h2>Post direction</h2>
+    <label class="check"><input type="checkbox" id="lock"> Keep direction while moving</label>
+    <div class="row"><label for="tiltA">Tilt from skull normal°</label><input id="tiltA" type="number" step="1"><input id="tiltB" type="number" step="1" aria-label="Second tilt angle"><button id="noTilt">Reset</button></div>
+    <div class="row"><label for="postTurn" title="Turns the post about its own axis. 0: flat front away from the 90° direction">Turn post°</label><input id="postTurn" type="number" step="5" value="0"></div>
+  </section>
+  <section>
+    <h2>Checks</h2>
+    <ul id="warnings"></ul>
+    <table id="report"><thead><tr><th>Foot</th><th>Max gap</th><th>Bone at screws, mm</th><th>Driver clearance</th></tr></thead><tbody></tbody></table>
+  </section>
+  <details><summary>Dimensions</summary><div id="params"></div></details>
+  <section>
+    <h2>Save and export</h2>
+    <div class="row"><input id="name" value="headpost" aria-label="Design name"></div>
+    <div class="row"><button id="save">Save design + STL</button><button id="load">Load design…</button></div>
+    <input type="file" id="loadFile" accept=".json" hidden>
+    <button id="export" class="primary">Export STEP</button>
+    <div id="result"></div>
+  </section>
+</aside>
+<script type="module" src="app.js"></script>
+</body>
+</html>
