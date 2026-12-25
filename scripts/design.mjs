@@ -6,7 +6,8 @@ import { parseArgs } from 'node:util';
 import { parseBinarySTL, Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
 import { add, unit } from '../src/vec.js';
-import { conform, localFrame, DEFAULTS } from '../src/conform.js';
+import { localFrame, DEFAULTS } from '../src/conform.js';
+import { conformHeadpost as conform } from '../src/headpost.js';
 
 const { values: v } = parseArgs({ options: {
   skull: { type: 'string' }, scale: { type: 'string', default: '1' }, at: { type: 'string' },

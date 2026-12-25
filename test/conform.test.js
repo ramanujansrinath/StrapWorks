@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
-import { conform, localFrame } from '../src/conform.js';
+import { localFrame } from '../src/conform.js';
+import { conformHeadpost as conform } from '../src/headpost.js';
 import { sub, dot, len, cross } from '../src/vec.js';
 
 const UP = [0, 0, 1];

@@ -49,7 +49,7 @@ def run(c):
         log += r.stdout + r.stderr
         if r.returncode == 2 and any('too sharply' in l for l in log.splitlines()):
             return i, None, args[-3:], 'refused, and the design step had warned: skull turns up too sharply'
-        if 'too far around the head' in log:
+        if 'too far apart around the head' in log:
             return i, None, args[-3:], 'refused at the design step: a part is too far around the head'
         if r.returncode == 2 and 'wall runs past the edge' in log:
             return i, None, args[-3:], 'refused, and the design step had warned: part hangs over the edge of the skull'

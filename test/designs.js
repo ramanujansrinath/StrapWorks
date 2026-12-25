@@ -4,6 +4,7 @@ import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
 import { conform } from '../src/conform.js';
 import { fitInputs, upgrade } from '../src/design.js';
+import { asHeadpost } from '../src/headpost.js';
 
 const dir = new URL('./designs/', import.meta.url);
 export const names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
@@ -11,8 +12,8 @@ export const path = (name) => new URL(`${name}.json`, dir);
 export const read = (name) => JSON.parse(fs.readFileSync(path(name)));
 
 export function fit({ skull, design }) {
-  const { pose, feet, params, parts } = fitInputs(upgrade(design));
-  return conform(new Skull(syntheticSkull(skull)).cast, pose, feet, params, parts);
+  const { components, params } = fitInputs(upgrade(design));
+  return asHeadpost(conform(new Skull(syntheticSkull(skull)).cast, components, params));
 }
 
 const round = (p) => p.map((x) => Math.round(x * 1e4) / 1e4);

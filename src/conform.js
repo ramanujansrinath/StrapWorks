@@ -1,11 +1,12 @@
 // Conforming maths. Pure: no DOM, no three.js. The skull is only seen through
 // cast(origin, unitDir, far) -> distance to first surface | null.
 //
-// One underside surface is shared by the hub and every foot. It is a radial
+// One underside surface is shared by every component and foot. It is a radial
 // height field over a sphere fitted to the local skull:
 //     S(a,b) = C + rho(a,b) * dir(a,b)
-// with (a,b) in mm, azimuthal-equidistant about the post. Feet therefore never
-// have nearly coincident undersides, which is what breaks CAD booleans.
+// with (a,b) in mm, azimuthal-equidistant about the middle of all components. Feet
+// therefore never have nearly coincident undersides, which is what breaks CAD booleans.
+// No component is special: posts, chambers and pedestal bases are one list, feet are optional.
 import { SPECS, inBore, offAxis, placeHoles, screwAxes } from './components.js';
 import { add, sub, mul, mad, dot, cross, len, unit, reject } from './vec.js';
 
@@ -58,7 +59,7 @@ export function localFrame(cast, point, up, radius = 8) {
       const d = cast(o, mul(n, -1), 30);
       if (d !== null) q.push([x, y, 15 - d]);
     }
-    if (q.length < 10) throw new Error('No skull surface near the post position');
+    if (q.length < 10) throw new Error('No skull surface here');
     q.sort((a, b) => a[2] - b[2]);
     const med = q[q.length >> 1][2];
     const [gx, gy] = planeFit(q.filter((r) => Math.abs(r[2] - med) < 4));
@@ -196,22 +197,33 @@ function envelope(src, n, r) {
   return out;
 }
 
-/** Closing with a paraboloid: fills valleys whose curvature exceeds 2c, leaves the rest alone. */
-function fillValleys(src, n, c, reach) {
+/**
+ * Closing with a paraboloid: fills valleys more tightly curved than `tight` (1/mm), leaves the rest alone.
+ * Heights are measured along the sphere's radii. On a slope that makes a valley look tighter than it is, so the
+ * limit is corrected with the local slope: a 6 mm valley counts as 6 mm anywhere on the head.
+ */
+function fillValleys(src, n, h, tight, base) {
+  const reach = Math.ceil(8 / h), soft = gaussian(src, n, 3 / h), cx = new Float64Array(n * n), cy = new Float64Array(n * n);
+  const at = (i, j) => soft[Math.min(n - 1, Math.max(0, i)) * n + Math.min(n - 1, Math.max(0, j))];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const u = (at(i + 1, j) - at(i - 1, j)) / (2 * h), v = (at(i, j + 1) - at(i, j - 1)) / (2 * h), g = Math.sqrt(1 + u * u + v * v);
+    cx[i * n + j] = (tight * Math.min(6, g * (1 + u * u)) + base) / 2 * h * h;
+    cy[i * n + j] = (tight * Math.min(6, g * (1 + v * v)) + base) / 2 * h * h;
+  }
   const pass = (f, along, sign) => {           // sign +1: dilate (max), -1: erode (min)
-    const out = new Float64Array(n * n), step = along ? 1 : n;
+    const out = new Float64Array(n * n), step = along ? 1 : n, c = along ? cy : cx;
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const k = i * n + j, x = along ? j : i;
       let v = f[k];
       for (let q = -Math.min(reach, x); q <= Math.min(reach, n - 1 - x); q++) {
-        const u = f[k + q * step] - sign * c * q * q;
+        const o = k + q * step, u = f[o] - sign * c[sign > 0 ? o : k] * q * q;       // so that the two undo each other
         if (sign > 0 ? u > v : u < v) v = u;
       }
       out[k] = v;
     }
     return out;
   };
-  return pass(pass(pass(pass(src, true, 1), false, 1), true, -1), false, -1);
+  return pass(pass(pass(pass(src, true, 1), false, 1), false, -1), true, -1);
 }
 
 /** Fill unknown cells: coarse-to-fine guess, then Laplace relaxation. */
@@ -229,7 +241,7 @@ function inpaint(rho, known, n) {
       if (c) { v2[i * n + j] = s / c; o2[i * n + j] = 1; }
     }
     val = v2; ok = o2;
-    if (step > n) throw new Error('No skull under the headpost');
+    if (step > n) throw new Error('No skull under any component');
   }
   for (let it = 0; it < 300; it++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     if (known[i * n + j]) continue;
@@ -240,63 +252,101 @@ function inpaint(rho, known, n) {
   return val;
 }
 
+/** Fixed sizes of a component. A post's own shape sits on a plain round base ("hub") that follows the skull. */
+const specOf = (type, P) => (type !== 'post' ? SPECS[type] : {
+  name: 'post', radius: P.hubDiameter / 2, bore: 0, height: P.hubHeight, wall: [[P.hubDiameter / 2, P.hubHeight]], screws: null,
+  // what a screwdriver has to get past: [top, radius], from the bottom up
+  stack: [[P.hubHeight, P.hubDiameter / 2], [P.hubHeight + P.postBaseHeight, P.postDiameter / 2], [P.hubHeight + P.postHeight, P.postShaftDiameter / 2]],
+});
+/** The direction feet at angle 0 point in, before any turn. */
+export const angleZero = (axis) => unit(reject(Math.abs(axis[0]) < 0.95 ? [1, 0, 0] : [0, 1, 0], axis));
+
+/** Where the sampled area is centred: the component itself, or the skull in the middle of all of them. */
+function anchor(cast, comps) {
+  if (comps.length > 1) try {
+    const mid = mul(comps.reduce((a, c) => add(a, c.point), [0, 0, 0]), 1 / comps.length), up = unit(comps.reduce((a, c) => add(a, c.axis), [0, 0, 0]));
+    const d = cast(mad(mid, up, 80), mul(up, -1), 160);
+    if (d !== null) return localFrame(cast, mad(mid, up, 80 - d), up);
+  } catch { /* a hole in the middle: use the first component */ }
+  return localFrame(cast, comps[0].point, comps[0].axis);
+}
+
+/**
+ * Sphere whose radii meet the skull as squarely as possible under every component and foot. Heights are measured along
+ * the radii: where they strike the bone at a slant, valleys look too deep and the underside is lifted off the bone.
+ * C, R: first guess. Finds the point closest to all the skull's normal lines.
+ */
+function facingSphere(cast, C, R, mid, parts, dirs) {
+  const at = parts.map((c) => unit(sub(c.point, C)));
+  for (const q of dirs) for (const k of [0.6, 1]) {        // along each foot, as an arc on the first sphere
+    const u = unit(sub(q.o, C)), t = unit(reject(q.d, u)), a = k * q.end / R;
+    at.push(add(mul(u, Math.cos(a)), mul(t, Math.sin(a))));
+  }
+  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];
+  let count = 0;
+  const line = (p, n, w) => { for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const x = w * ((i === j) - n[i] * n[j]); M[i][j] += x; v[i] += x * p[j]; } };
+  for (const u of at) {
+    const d = cast(mad(C, u, R + 30), mul(u, -1), 60);
+    if (d === null) continue;
+    try { const f = localFrame(cast, mad(C, u, R + 30 - d), u); if (dot(f.normal, u) > 0.3) { line(f.point, f.normal, 1); count++; } } catch { /* a hole */ }
+  }
+  const w = 0.1 * Math.max(1, count);                       // a pull towards the first guess keeps a flat skull well defined
+  for (let i = 0; i < 3; i++) { M[i][i] += w; v[i] += w * C[i]; }
+  const det = (a, b, c) => dot(a, cross(b, c)), D = det(...M), col = (k) => M.map((r, i) => r.map((x, j) => (j === k ? v[i] : x)));
+  const c = [0, 1, 2].map((k) => det(...col(k)) / D), r = len(sub(mid, c));
+  return r > 20 && r < 90 ? { C: c, R: r, ez: unit(sub(mid, c)) } : { C, R, ez: unit(sub(mid, C)) };
+}
+
 /**
  * @param cast  skull raycaster
- * @param pose  { point, axis, xref } point on skull, unit post axis (outward), angle-0 direction
- * @param feet  [{ angle (deg), holes, firstGap?, interHoleGap?, lastGap? }]
- * @param components [{ type: 'chamber' | 'pedestal', point, axis, turn? (deg), feet? }] built into the part.
- *   Their own feet are like the headpost's; angles are about the part's axis, unaffected by turn.
+ * @param components  [{ type: 'post' | 'chamber' | 'pedestal', point, axis, turn?, feet? }], in any order and number.
+ *   point: on the skull. axis: unit, outward. turn: degrees about the axis.
+ *   feet: [{ angle, holes, firstGap?, interHoleGap?, lastGap? }], angles in degrees about the axis, unaffected by turn.
+ *   Where screws compete for room, those of components further down the list give way.
  */
-export function conform(cast, pose, feet, options = {}, components = []) {
+export function conform(cast, components, options = {}) {
+  if (!components.length) throw new Error('nothing to build: add a post, chamber or pedestal base');
   // The sampled area is sized on a plain sphere. On a real skull a pushed-out foot can end further out,
   // where nothing was fitted to the bone: then fit again with the length it turned out to need.
-  let need = [...feet, ...components.flatMap((c) => c.feet ?? [])].map(() => 0), grow = 1;
+  const many = components.length > 1;
+  let need = components.flatMap((c) => c.feet ?? []).map(() => 0), grow = 1;
   for (let k = 0; ; k++) {
     let d;
-    try { d = conformOnce(cast, pose, feet, options, components, grow, need); } catch (e) {
-      if (!(components.length && /runs off the sampled/.test(e.message)) || k > 3) throw e;
+    try { d = conformOnce(cast, components, options, grow, need); } catch (e) {
+      if (!(many && /runs off the sampled/.test(e.message)) || k > 3) throw e;
       grow *= 1.3; continue;
     }
-    if (!components.length || d.feet.every((f, i) => f.endArc <= d.sampled[i])) return d;
-    if (k > 5) throw new Error('a foot pushed aside by a chamber or pedestal base does not settle; move the part a little');
+    if (!many || d.feet.every((f, i) => f.endArc <= d.sampled[i])) return d;
+    if (k > 5) throw new Error('a foot pushed aside by another component does not settle; move the component a little');
     need = d.feet.map((f, i) => Math.max(need[i], f.endArc + 1));
   }
 }
-function conformOnce(cast, pose, feet, options, components, grow, need) {
-  const P = { ...DEFAULTS, ...options };
-  const A = unit(pose.axis);
-  const X = unit(reject(pose.xref ?? [1, 0, 0], A));
-  const hubR = P.hubDiameter / 2, w2 = P.footWidth / 2;
-
-  // Base sphere and sampling grid
-  const lf = localFrame(cast, pose.point, A);
-  const R = fitRadius(cast, lf.point, lf.normal);
-  const C = mad(lf.point, lf.normal, -R);
-
-  // Only sample near the hub and feet; the rest is filled in.
-  const O0 = pose.point, ex0 = unit(reject(X, lf.normal));
+function conformOnce(cast, components, options, grow, need) {
+  const P = { ...DEFAULTS, ...options }, w2 = P.footWidth / 2, many = components.length > 1;
   const parts = components.map((c) => {
-    const axis = unit(c.axis), t = (c.turn ?? 0) * Math.PI / 180;
-    const u = unit(reject(Math.abs(axis[0]) < 0.95 ? [1, 0, 0] : [0, 1, 0], axis));
-    return { type: c.type, ...SPECS[c.type], point: c.point, axis, xref: add(mul(u, Math.cos(t)), mul(cross(axis, u), Math.sin(t))) };
+    const axis = unit(c.axis), t = (c.turn ?? 0) * Math.PI / 180, u = angleZero(axis);
+    return { type: c.type, ...specOf(c.type, P), point: c.point, axis, turn: c.turn ?? 0, xref: add(mul(u, Math.cos(t)), mul(cross(axis, u), Math.sin(t))) };
   });
-  parts.forEach((c, k) => { c.label = `${c.name} ${parts.slice(0, k + 1).filter((x) => x.type === c.type).length}`; });
+  const isPost = (c) => c.type === 'post', posts = parts.filter(isPost), others = parts.filter((c) => !isPost(c));
+  parts.forEach((c, k) => { c.label = isPost(c) && posts.length === 1 ? 'the post' : `${c.name} ${parts.slice(0, k + 1).filter((x) => x.type === c.type).length}`; });
 
-  // Every foot: the headpost's first, then those of the parts. o, axis: where it starts; r0: edge it starts from.
-  const leg = (f, i, part, o, axis, x, r0) => {
-    const t = f.angle * Math.PI / 180, d = add(mul(x, Math.cos(t)), mul(cross(axis, x), Math.sin(t))), want = holeArcs(f, P, r0);
-    return { f, part, o, axis, r0, d, s: cross(axis, d), want, end: want[want.length - 1], label: `${part === null ? '' : `${parts[part].label} `}foot ${i + 1}` };
-  };
-  const dirs = feet.map((f, i) => leg(f, i, null, O0, A, X, hubR));
-  components.forEach((c, k) => (c.feet ?? []).forEach((f, i) => {
-    const { axis, radius } = parts[k];
-    dirs.push(leg(f, i, k, c.point, axis, unit(reject(Math.abs(axis[0]) < 0.95 ? [1, 0, 0] : [0, 1, 0], axis)), radius));
+  // Every foot, in the order of the components. o, axis: where it starts; r0: edge it starts from.
+  const dirs = components.flatMap((c, part) => (c.feet ?? []).map((f, i) => {
+    const { axis, radius: r0, label } = parts[part], x = angleZero(axis), t = f.angle * Math.PI / 180;
+    const d = add(mul(x, Math.cos(t)), mul(cross(axis, x), Math.sin(t))), want = holeArcs(f, P, r0);
+    return { f, part, o: c.point, axis, r0, d, s: cross(axis, d), want, end: want[want.length - 1], label: `${label === 'the post' ? '' : `${label} `}foot ${i + 1}` };
   }));
   const arcs = dirs.map((q) => q.want);
 
+  // Base sphere and sampling grid
+  const lf = anchor(cast, parts);
+  let R = fitRadius(cast, lf.point, lf.normal), C = mad(lf.point, lf.normal, -R), ez = lf.normal;
+  if (many) ({ C, R, ez } = facingSphere(cast, C, R, lf.point, parts, dirs));
+  const ex0 = unit(reject(angleZero(many ? ez : parts[0].axis), ez));
+
   /** Walks outward along foot k on a surface; remembers the path. */
   const walker = (surf, k, ds) => {
-    // With parts a foot can be pushed a long way; it stops where the head turns 80 degrees from the post.
+    // A foot can be pushed a long way; it stops where the head turns 80 degrees from its component.
     const { d, s, o, axis } = dirs[k], path = [surf.hitLine(o, axis)], w = { ds, path, edge: Infinity };
     const step = (q, l) => {
       const [a, b] = surf.param(q);
@@ -307,23 +357,21 @@ function conformOnce(cast, pose, feet, options, components, grow, need) {
     const to = (arc) => {
       while ((path.length - 1) * ds < arc && (path.length - 1) * ds < w.edge) {
         const q = step(path[path.length - 1], ds);
-        if (parts.length && dot(surf.normal(...surf.param(q)), axis) < 0.17) w.edge = (path.length - 1) * ds; else path.push(q);
+        if (many && dot(surf.normal(...surf.param(q)), axis) < 0.17) w.edge = (path.length - 1) * ds; else path.push(q);
       }
     };
     const at = (arc) => { to(arc); const i = Math.floor(arc / ds + 1e-9), l = arc - i * ds; return l > 1e-6 ? step(path[i], l) : path[i]; };
     return Object.assign(w, { to, at });
   };
-  /** Screw positions clear of every part, and where the foot itself ends. */
+  /** Screw positions clear of every component (a post's own feet start at its hub, so it does not count for them), and where the foot itself ends. */
   const keepOff = Math.max(P.csinkDiameter, P.driverDiameter) / 2 + P.partClearance;
   const pitch = P.csinkDiameter + 0.3, apart = P.csinkDiameter + 1.5;    // on one foot; between crossing feet
-  const post = { point: O0, axis: A, radius: hubR, label: 'the post' };
-  /** `taken`: screws already placed on other feet. The headpost's feet come first, those of parts give way. */
+  /** `taken`: screws already placed on earlier feet, which stay put. */
   const layout = (w, k, taken) => {
     const { want, part, r0 } = dirs[k];
-    if (!parts.length) return { arcs: want, end: want[want.length - 1], blockedBy: [] };
-    const things = part === null ? parts : [...parts, post];
-    const rules = things.map((c) => ({ c, label: c.label, r: c.radius + keepOff, off: (p) => offAxis(c, p) }));
-    if (part !== null) for (const t of taken) rules.push({ label: 'other screws', r: apart, off: (p) => len(sub(p, t)) });
+    if (!many) return { arcs: want, end: want[want.length - 1], blockedBy: [] };
+    const rules = parts.filter((c, j) => j !== part || c.type !== 'post').map((c) => ({ c, label: c.label, r: c.radius + keepOff, off: (p) => offAxis(c, p) }));
+    for (const t of taken) rules.push({ label: 'other screws', r: apart, off: (p) => len(sub(p, t)) });
     let got = want, end = want[want.length - 1], runs = [];
     for (let pass = 0; pass < 8; pass++) {
       const L = end + w2 + 2;
@@ -351,74 +399,73 @@ function conformOnce(cast, pose, feet, options, components, grow, need) {
       if (end + w2 + 2 <= L) break;
     }
     end = Math.min(end, w.edge);
-    return { arcs: got, end, blockedBy: [...new Set(runs.map((x) => x.c.label))].filter((t) => part === null || t !== parts[part].label) };
+    return { arcs: got, end, blockedBy: [...new Set(runs.filter((x) => x.c.c !== parts[part]).map((x) => x.c.label))] };
   };
 
   // First on the plain sphere, to learn how large an area must be sampled.
-  const ball = new Patch(C, R, lf.normal, ex0, Math.min(2.6 * R, 130), 4);
-  let reach = hubR;
+  const ball = new Patch(C, R, ez, ex0, Math.min(2.6 * R, 130), 4);
+  let reach = many ? 0 : parts[0].radius;
   const guess = [];
   dirs.forEach((q, k) => {
-    if (parts.length) {
-      const w = walker(ball, k, 0.5), l = layout(w, k, guess);
-      l.arcs.forEach((a) => guess.push(w.at(a)));
-      q.end = Math.max(need[k], 1.12 * l.end + 2); w.to(q.end);
-      if (q.part !== null) for (const p of w.path) reach = Math.max(reach, Math.hypot(...ball.param(p)) + w2 + 1);
-    }
-    if (q.part === null) reach = Math.max(reach, q.end + w2);
+    if (!many) { reach = Math.max(reach, q.end + w2); return; }
+    const w = walker(ball, k, 0.5), l = layout(w, k, guess);
+    l.arcs.forEach((a) => guess.push(w.at(a)));
+    q.end = Math.max(need[k], 1.12 * l.end + 2); w.to(q.end);
+    for (const p of w.path) reach = Math.max(reach, Math.hypot(...ball.param(p)) + w2 + 1);
   });
-  for (const c of parts) reach = Math.max(reach, Math.hypot(...ball.param(c.point)) + c.radius + 2);
-  if (reach > 2.2 * R) throw new Error('a chamber, a pedestal base or one of its feet is too far around the head from the post; move it closer');
-  const patch = new Patch(C, R, lf.normal, ex0, (reach * 1.15 + 7) * grow, P.grid);
+  if (many) for (const c of parts) reach = Math.max(reach, Math.hypot(...ball.param(c.point)) + c.radius + 2);
+  if (reach > 2.2 * R) throw new Error('the components are too far apart around the head to share one surface; move them closer');
+  const patch = new Patch(C, R, ez, ex0, (reach * 1.15 + 7) * grow, P.grid);
   const { n, m, h } = patch;
   const margin = 3 * P.smooth;
-  const order = [], outside = new Float64Array(n * n);
+  const near = new Uint8Array(n * n), outside = new Float64Array(n * n).fill(Infinity);
+  const rhoOf = parts.map((c) => len(sub(c.point, C)));             // distance of each component from the sphere's centre
+  const legs = dirs.map((e) => ({ e, from: unit(sub(e.o, C)) }));
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const a = (i - m) * h, b = (j - m) * h, r = Math.hypot(a, b);
-    const q = sub(mad(C, patch.dir(a, b), R), O0);
-    // position relative to where a foot starts, and the distance to there along the head
-    const legs = dirs.map((e) => {
-      if (e.part === null) return { e, v: q, r };
-      const v = sub(q, sub(e.o, O0));
-      return { e, v, r: R * Math.acos(Math.max(-1, Math.min(1, dot(patch.dir(a, b), unit(sub(e.o, C)))))) };
+    const k = i * n + j, u = patch.dir((i - m) * h, (j - m) * h);
+    // near: worth sampling. outside: distance beyond the footprint, for calming the surface where nothing lies.
+    // Judged on a sphere through the component in question, as the skull is not one sphere.
+    parts.forEach((c, q) => {
+      const r = offAxis(c, mad(C, u, rhoOf[q])) - c.radius;
+      if (r < margin) near[k] = 1;
+      outside[k] = Math.min(outside[k], r);
     });
-    const near = r < hubR + margin || legs.some(({ e, v, r }) =>
-      Math.abs(dot(v, e.s)) < w2 + margin && dot(v, e.d) > 0 && r < e.end * 1.1 + w2 + margin)
-      || parts.some((c) => offAxis(c, add(q, O0)) < c.radius + margin);
-    if (near) order.push([r, i * n + j, a, b]);
-    // distance outside the footprint, for calming the surface where no foot lies
-    let out = r - hubR;
-    for (const { e, v, r } of legs) {
+    for (const { e, from } of legs) {
+      const v = sub(mad(C, u, rhoOf[e.part]), e.o), r = rhoOf[e.part] * Math.acos(Math.max(-1, Math.min(1, dot(u, from))));
       const x = dot(v, e.d), y = Math.abs(dot(v, e.s));
-      out = Math.min(out, Math.hypot(Math.max(0, y - w2), Math.max(0, r - e.end - w2, -x)));
+      if (y < w2 + margin && x > 0 && r < e.end * 1.1 + w2 + margin) near[k] = 1;
+      outside[k] = Math.min(outside[k], Math.hypot(Math.max(0, y - w2), Math.max(0, r - e.end - w2, -x)));
     }
-    for (const c of parts) out = Math.min(out, offAxis(c, add(q, O0)) - c.radius);
-    outside[i * n + j] = out;
   }
-  order.sort((p, q) => p[0] - q[0]);
 
-  // March outward from the centre; each ray starts just outside the predicted surface.
-  const raw = new Float64Array(n * n), state = new Uint8Array(n * n); // 1 bone, 2 bridged
-  for (const [r, k, a, b] of order) {
+  // Spread outward from where each component stands on the skull; each ray starts just outside the predicted surface.
+  const raw = new Float64Array(n * n).fill(R), state = new Uint8Array(n * n); // 1 bone, 2 bridged, 3 waiting
+  const order = [], round = [-n - 1, -n, -n + 1, -1, 1, n - 1, n, n + 1];
+  const inside = (k) => { const i = Math.floor(k / n), j = k % n; return i > 0 && j > 0 && i < n - 1 && j < n - 1; };
+  parts.forEach((c, q) => {
+    const [a, b] = patch.param(c.point), k = (Math.round(a / h) + m) * n + Math.round(b / h) + m;
+    if (inside(k) && !state[k]) { state[k] = 3; raw[k] = rhoOf[q]; order.push(k); }
+  });
+  const seeds = order.length;
+  for (let t = 0; t < order.length; t++) {
+    const k = order[t], a = (Math.floor(k / n) - m) * h, b = (k % n - m) * h;
     let s = 0, c = 0;
-    if (r > h * 0.5) for (const q of [-n - 1, -n, -n + 1, -1, 1, n - 1, n, n + 1])
-      if (state[k + q]) { s += raw[k + q]; c++; }
-    const pred = c ? s / c : R;
+    for (const q of round) if (state[k + q] === 1 || state[k + q] === 2) { s += raw[k + q]; c++; }
+    const pred = c && t >= seeds ? s / c : raw[k];
     const dir = patch.dir(a, b), top = pred + P.castHeight;
     const d = cast(mad(C, dir, top), mul(dir, -1), P.castHeight + P.holeDepth);
     raw[k] = d === null ? pred : top - d;
     state[k] = d === null ? 2 : 1;
+    for (const q of round) if (near[k + q] && !state[k + q] && inside(k + q)) { state[k + q] = 3; order.push(k + q); }
   }
   const known = new Uint8Array(n * n);
-  for (const [, k] of order) known[k] = state[k] === 1 ? 1 : 0;
+  for (const k of order) known[k] = state[k] === 1 ? 1 : 0;
   // Rays beside a hole may land on its wall: drop bone samples touching a bridged one.
-  for (const [, k] of order) if (state[k] === 2)
-    for (const q of [-n - 1, -n, -n + 1, -1, 1, n - 1, n, n + 1]) known[k + q] = 0;
+  for (const k of order) if (state[k] === 2) for (const q of round) known[k + q] = 0;
   const filled = inpaint(raw, known, n);
 
   // Smooth, then lift so the foot bridges bumps instead of cutting into bone.
-  const bend = (1 / P.valleyRadius + 1 / R) / 2 * h * h;   // the base sphere's own curvature adds
-  const sm = gaussian(fillValleys(filled, n, bend, Math.ceil(8 / h)), n, P.smooth / h);
+  const sm = gaussian(fillValleys(filled, n, h, 1 / P.valleyRadius, 1 / R), n, P.smooth / h);
   // Samples beside a hole are not trusted for the shape, but the foot must still clear them.
   const res = filled.map((v, k) => (state[k] === 1 ? raw[k] - sm[k] : 0));
   const lift = envelope(res, n, P.liftRadius / h);
@@ -439,17 +486,17 @@ function conformOnce(cast, pose, feet, options, components, grow, need) {
   }
 
   // Holes: arc length along the underside in the plane (axis, foot direction).
-  const centre = patch.hitLine(O0, A);
-  const hubTop = mad(centre, A, P.hubHeight);
-  // Parts stand on the highest point of the skull under their wall; the rest of the wall reaches down.
+  // A post is measured from the skull on its axis. The others stand on the highest point of the skull under their
+  // wall; the rest of the wall reaches down.
   for (const c of parts) {
     const v = cross(c.axis, c.xref), zs = [];
     for (const r of c.bore ? [c.bore, (c.bore + c.radius) / 2, c.radius] : [0.01, c.radius / 2, c.radius]) for (let k = 0; k < 24; k++) {
       const t = k * Math.PI / 12, q = add(mad(c.point, c.xref, r * Math.cos(t)), mul(v, r * Math.sin(t)));
       zs.push(dot(sub(patch.hitLine(q, c.axis), c.point), c.axis));
     }
-    c.base = mad(c.point, c.axis, Math.max(...zs));
-    c.drop = Math.max(...zs) - Math.min(...zs);
+    const z0 = isPost(c) ? dot(sub(patch.hitLine(c.point, c.axis), c.point), c.axis) : Math.max(...zs);
+    c.base = mad(c.point, c.axis, z0);
+    c.drop = Math.max(0, z0 - Math.min(...zs));
     c.overhang = !(c.drop < c.radius + 8);     // part of the wall points past the bone
     if (c.overhang) c.drop = c.radius + 8;
     c.screwAxes = screwAxes(c);
@@ -505,53 +552,54 @@ function conformOnce(cast, pose, feet, options, components, grow, need) {
       const over = dot(sub(rim, mad(foot, m2, P.footThickness)), m2);
       seatDrop = Math.max(seatDrop, over); seatRise = Math.max(seatRise, -over);
     }
-    // driver path along the screw axis, from the foot up to the top of the post
-    let clear = Infinity;
-    const total = P.hubHeight + P.postHeight;
-    for (let t = 0; t < 2 * total; t += 0.25) {
-      const p = sub(mad(q, nn, t), centre), z = dot(p, A);
-      if (z > total) break;
-      const r = z <= P.hubHeight ? hubR : (z <= P.hubHeight + P.postBaseHeight ? P.postDiameter : P.postShaftDiameter) / 2;
-      clear = Math.min(clear, len(reject(p, A)) - r - P.driverDiameter / 2);
+    // driver path along the screw axis, up past the top of every post
+    let clear = Infinity, by = null;
+    for (const c of posts) {
+      const total = c.stack.at(-1)[0];
+      for (let t = 0; t < 2 * total; t += 0.25) {
+        const p = sub(mad(q, nn, t), c.base), z = dot(p, c.axis);
+        if (z > total) break;
+        const room = len(reject(p, c.axis)) - c.stack.find(([top]) => z <= top)[1] - P.driverDiameter / 2;
+        if (room < clear) { clear = room; by = c.label; }
+      }
     }
     // and past the chambers and pedestal bases
     let partClear = Infinity;
-    for (const c of parts) for (let t = P.footThickness; t < 40; t += 0.5) {
+    for (const c of others) for (let t = P.footThickness; t < 40; t += 0.5) {
       const p = mad(q, nn, t), z = dot(sub(p, c.base), c.axis);
       if (z < c.height && z > -8) partClear = Math.min(partClear, len(reject(sub(p, c.base), c.axis)) - c.radius - P.driverDiameter / 2);
     }
     return {
-      partClearance: parts.length ? partClear : null,
+      partClearance: others.length ? partClear : null,
       supported: bad === 0, unsupportedFraction: bad / all, boneThickness: bone, firstVoid,
-      driverClearance: clear, seatDrop, seatRise, gap: d1 === null ? null : d1 - 3, csinkClearance: len(reject(sub(q, centre), A)) - hubR - P.csinkDiameter / 2,
+      driverClearance: clear, blockedByPost: by, seatDrop, seatRise, gap: d1 === null ? null : d1 - 3, csinkClearance: Math.min(...posts.map((c) => len(reject(sub(q, c.base), c.axis)) - c.radius)) - P.csinkDiameter / 2,
     };
   }
 
   // Fit report over the actual footprint
   const stat = () => ({ n: 0, covered: 0, bridged: 0, maxGap: 0, sumGap: 0, penetration: 0, stretch: 1 });
-  const perFoot = outFeet.map(stat), hub = stat(), perPart = parts.map(stat);
+  const perFoot = outFeet.map(stat), perPart = parts.map(stat);
   // which bodies share how much of the skull: decides whether everything is joined up
   const links = new Map(), link = (a, b) => links.set(`${a}|${b}`, (links.get(`${a}|${b}`) ?? 0) + h * h);
-  let postCut = parts.map(() => 0), partCut = new Map();
+  const postCut = parts.map(() => new Set()), partCut = new Set();
   for (let i = 0; i < g; i++) for (let j = 0; j < g; j++) {
     const p = bottom[i * g + j], on = [], owners = new Set();
     // The sampled area can reach round to the far side of the head: only count what is near in height too.
-    if (len(reject(sub(p, centre), A)) <= hubR && Math.abs(dot(sub(p, centre), A)) < 15) { on.push(hub); owners.add('post'); }
     outFeet.forEach((f, k) => {
       const rel = sub(p, f.origin), e = sub(p, f.endCentre), v = dot(rel, f.side), ex = cross(f.side, f.endAxis);
       const x = dot(e, ex) * Math.sign(dot(ex, f.dir));
       const z = dot(e, f.endAxis), z0 = dot(sub(f.origin, f.endCentre), f.endAxis);
       if (z < Math.min(0, z0) - 15 || z > Math.max(0, z0) + 15) return;
-      if (Math.abs(v) <= w2 && dot(rel, f.dir) > 0 && (x <= 0 || Math.hypot(x, v) <= w2)) { on.push(perFoot[k]); owners.add(f.part ?? 'post'); }
+      if (Math.abs(v) <= w2 && dot(rel, f.dir) > 0 && (x <= 0 || Math.hypot(x, v) <= w2)) { on.push(perFoot[k]); owners.add(f.part); }
     });
-    const touching = [];
+    const touching = [], open = [];
     parts.forEach((c, k) => {
       const r = Math.abs(dot(sub(p, c.point), c.axis)) < 20 ? offAxis(c, p) : Infinity;
       if (r < c.radius && r >= c.bore) { on.push(perPart[k]); touching.push(k); owners.add(k); }
-      if (r < c.bore && on.includes(hub)) postCut[k]++;
+      if (r < c.bore) open.push(k);
     });
-    if (inBore(parts, p)) for (const k of touching) partCut.set(k, (partCut.get(k) ?? 0) + 1);
-    else for (const a of owners) for (const b of owners) if (String(a) < String(b)) link(a, b);
+    if (inBore(parts, p)) for (const k of touching) { if (isPost(parts[k])) open.forEach((q) => postCut[q].add(parts[k].label)); else partCut.add(k); }
+    else for (const a of owners) for (const b of owners) if (a < b) link(a, b);
     if (!on.length || inBore(parts, p)) continue;
     const nn = nodeN[i * g + j], d = cast(mad(p, nn, 4), mul(nn, -1), 4 + P.holeDepth + 1);
     const ok = known[(i + 3) * n + j + 3] && d !== null;
@@ -584,7 +632,7 @@ function conformOnce(cast, pose, feet, options, components, grow, need) {
 
   const warnings = [], notes = [];
   parts.forEach((c, k) => { c.fit = fin(perPart[k]); });
-  // Everything reachable from the post through real overlap is one piece.
+  // Components that overlap each other, or each other's feet, are one piece.
   const area = (a, b) => links.get(`${a}|${b}`) ?? links.get(`${b}|${a}`) ?? 0;
   const reachable = (start) => {
     const got = new Set([start]);
@@ -594,39 +642,46 @@ function conformOnce(cast, pose, feet, options, components, grow, need) {
     }
     return got;
   };
-  const joined = reachable('post');
+  // Which piece the others are described against: the first post's, else the first component's.
+  const first = Math.max(0, parts.findIndex(isPost)), joined = reachable(first);
+  const main = parts[first].label === 'the post' ? 'the headpost' : parts[first].label;
   parts.forEach((c, k) => {
     c.attached = joined.has(k);
     if (c.overhang) warnings.push(`${c.label}: cannot be built here, its wall runs past the edge of the skull; move or tilt it`);
+    const group = reachable(k), held = outFeet.some((f) => group.has(f.part) && f.holes.length);
     if (!c.attached) {
-      const group = reachable(k), footed = outFeet.some((f) => f.part !== null && group.has(f.part) && f.holes.length);
-      footed ? notes.push(`${c.label}: separate from the headpost, held by its own feet`)
-        : warnings.push(`${c.label}: not joined to the headpost; move it onto a foot, or give it feet of its own`);
-    }
-    if (postCut[k]) warnings.push(`${c.label}: its opening cuts into the post`);
-    // room above it for what is mounted later
-    const above = (p, r) => { const v = sub(p, c.base), z = dot(v, c.axis); return z > c.height - 0.5 && z < c.height + 15 ? c.radius + r - len(reject(v, c.axis)) : -1; };
-    let hit = -1;
-    for (let t = 0; t <= P.hubHeight + P.postHeight; t += 0.5) hit = Math.max(hit, above(mad(centre, A, t), P.postDiameter / 2));
-    if (hit > 0) warnings.push(`${c.label}: the post is in the way of anything mounted on it (${hit.toFixed(1)} mm)`);
-    parts.forEach((o, j) => {
-      if (j === k) return;
-      const v = cross(o.axis, o.xref); let worst = -1;
-      for (let a = 0; a < 36; a++) for (let z = 0; z <= o.height; z += o.height / 6)
-        worst = Math.max(worst, above(add(mad(mad(o.base, o.axis, z), o.xref, o.radius * Math.cos(a / 18 * Math.PI)), mul(v, o.radius * Math.sin(a / 18 * Math.PI))), 0));
-      if (worst > 0) warnings.push(`${c.label}: ${o.label} is in the way of anything mounted on it (${worst.toFixed(1)} mm)`);
-    });
-    if (partCut.get(k)) warnings.push(`${c.label}: another chamber's opening cuts into it`);
+      held ? notes.push(`${c.label}: separate from ${main}, held by its own feet`)
+        : warnings.push(`${c.label}: not joined to ${main}; move it onto a foot, or give it feet of its own`);
+    } else if (!held) warnings.push(`${c.label}: no screws hold it; give it feet, or move it onto the foot of another component`);
+    for (const t of postCut[k]) warnings.push(`${c.label}: its opening cuts into ${t}`);
+    if (!isPost(c)) roomAbove(c, k);
+    if (partCut.has(k)) warnings.push(`${c.label}: another chamber's opening cuts into it`);
     if (c.fit.overhung > 1) warnings.push(`${c.label}: runs into bone that overhangs it (${c.fit.overhung.toFixed(0)} mm²)`);
     if (c.fit.penetration > 0.02) warnings.push(`${c.label}: cuts ${c.fit.penetration.toFixed(2)} mm into bone`);
     if (c.fit.bridgedFraction > 0.02) warnings.push(`${c.label}: ${(100 * c.fit.bridgedFraction).toFixed(0)}% has no bone close beneath it`);
     if (c.fit.maxGap > 1) warnings.push(`${c.label}: gap of up to ${c.fit.maxGap.toFixed(1)} mm to the bone`);
   });
+  function roomAbove(c, k) {
+    // room above it for what is mounted later
+    const above = (p, r) => { const v = sub(p, c.base), z = dot(v, c.axis); return z > c.height - 0.5 && z < c.height + 15 ? c.radius + r - len(reject(v, c.axis)) : -1; };
+    for (const o of posts) {
+      let hit = -1;
+      for (let t = 0; t <= o.stack.at(-1)[0]; t += 0.5) hit = Math.max(hit, above(mad(o.base, o.axis, t), P.postDiameter / 2));
+      if (hit > 0) warnings.push(`${c.label}: ${o.label} is in the way of anything mounted on it (${hit.toFixed(1)} mm)`);
+    }
+    parts.forEach((o, j) => {
+      if (j === k || isPost(o)) return;
+      const v = cross(o.axis, o.xref); let worst = -1;
+      for (let a = 0; a < 36; a++) for (let z = 0; z <= o.height; z += o.height / 6)
+        worst = Math.max(worst, above(add(mad(mad(o.base, o.axis, z), o.xref, o.radius * Math.cos(a / 18 * Math.PI)), mul(v, o.radius * Math.sin(a / 18 * Math.PI))), 0));
+      if (worst > 0) warnings.push(`${c.label}: ${o.label} is in the way of anything mounted on it (${worst.toFixed(1)} mm)`);
+    });
+  }
   outFeet.forEach((f, i) => {
     const lost = arcs[i].length - f.holes.length;
     if (lost) warnings.push(`${f.label}: no room for ${lost} of its ${arcs[i].length} screws`);
     const m = f.holes.map((o, j) => (Math.abs(o.moved) > 0.05 ? `${j + 1} by ${o.moved > 0 ? '+' : '−'}${Math.abs(o.moved).toFixed(1)}` : null)).filter(Boolean);
-    if (m.length) notes.push(`${f.label}: moved hole ${m.join(', ')} mm to clear ${f.blockedBy.join(' and ')}`);
+    if (m.length) notes.push(`${f.label}: moved hole ${m.join(', ')} mm to clear ${f.blockedBy.join(' and ') || 'its own wall'}`);
   });
   outFeet.forEach((f, i) => f.holes.forEach((o, j) => {
     const id = `${f.label} hole ${j + 1}`;
@@ -638,8 +693,8 @@ function conformOnce(cast, pose, feet, options, components, grow, need) {
     if (o.partClearance !== null && o.partClearance < 0) warnings.push(`${id}: ${P.driverDiameter} mm driver hits a chamber or pedestal base by ${(-o.partClearance).toFixed(2)} mm`);
     if (o.csinkClearance < 0) warnings.push(`${id}: countersink runs into the hub`);
     if (o.driverClearance < 0)
-      warnings.push(o.driverClearance < -P.driverDiameter / 2 ? `${id}: the post leans over this screw, no straight driver can reach it`
-        : `${id}: ${P.driverDiameter} mm driver hits the hub/post by ${(-o.driverClearance).toFixed(2)} mm`);
+      warnings.push(o.driverClearance < -P.driverDiameter / 2 ? `${id}: ${o.blockedByPost} leans over this screw, no straight driver can reach it`
+        : `${id}: ${P.driverDiameter} mm driver hits ${o.blockedByPost === 'the post' ? 'the hub/post' : o.blockedByPost} by ${(-o.driverClearance).toFixed(2)} mm`);
   }));
 
   outFeet.forEach((f, i) => {
@@ -660,10 +715,8 @@ function conformOnce(cast, pose, feet, options, components, grow, need) {
   }
 
   const design = {
-    version: 1, units: 'mm', params: P,
-    pose: { centre, axis: A, xref: X, hubTop, postTurn: pose.postTurn ?? 0 },
-    patch: { nu: g, nv: g, spacing: h, bottom, top },
-    components: parts, feet: outFeet, notes, hubFit: fin(hub), baseRadius: R, warnings,
+    version: 2, units: 'mm', params: P, patch: { nu: g, nv: g, spacing: h, bottom, top },
+    components: parts, feet: outFeet, notes, baseRadius: R, warnings,
   };
   Object.defineProperty(design, 'surface', { value: patch });   // for the preview; not saved
   Object.defineProperty(design, 'sampled', { value: dirs.map((q) => q.end) });   // how far each foot was fitted to bone

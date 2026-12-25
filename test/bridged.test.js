@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseBinarySTL, Skull } from '../src/skull.js';
-import { conform } from '../src/conform.js';
+import { conformHeadpost as conform } from '../src/headpost.js';
 import { tilted } from '../src/components.js';
 
 // A layout reaching far round the head: the sampled area wraps to the far side, which must not count as "under a foot".

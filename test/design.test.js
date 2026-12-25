@@ -34,7 +34,7 @@ test('save and load give back the same design and the same fit', () => {
 
 test('a post direction that no tilt can give is kept all the same', () => {
   const j = old(); j.normal = [1, 0, 0]; j.axis = [-0.1, 0, Math.sqrt(0.99)]; j.tilt = [60, 0];
-  assert.ok(len(sub(fitInputs(upgrade(j)).pose.axis, j.axis)) < 1e-9);
+  assert.ok(len(sub(fitInputs(upgrade(j)).components[0].axis, j.axis)) < 1e-9);
 });
 
 test('files that cannot be used are refused in plain words', () => {

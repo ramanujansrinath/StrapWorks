@@ -182,6 +182,19 @@ def placed_post(d, solid=None):
 
 
 def build(d, post='fused', post_step=None):
+    # Merging faces can leave a solid that looks valid but that nothing can be cut from; then do without.
+    failed = None
+    for merge in (tidy, lambda shape: shape):
+        try:
+            return build_once(d, post, post_step, merge)
+        except RuntimeError as e:
+            failed = failed or e
+            if VERBOSE:
+                print(f"  {'with' if merge is tidy else 'without'} merged faces: {e}", flush=True)
+    raise failed
+
+
+def build_once(d, post, post_step, merge):
     P, info = d['params'], {}
     for c in d.get('components', []):
         if c.get('overhang'):
@@ -217,12 +230,12 @@ def build(d, post='fused', post_step=None):
         core = one_solid(core.intersect(above), 'hub')
         # Fillet the hub against the untrimmed slab, where the junction is one closed loop, and
         # only then trim to the foot outlines. Filleting the trimmed feet is unreliable.
-        whole = one_solid(tidy(core.fuse(sheet)), 'hub + slab')
+        whole = one_solid(merge(core.fuse(sheet)), 'hub + slab')
         whole, r = fillet(whole, radius, junction_edges(whole, c, A, hubR, hub_top), c, A, hubR)
         body = core
         for o in [plan] if together else outlines:
             body = body.fuse(whole.intersect(o))
-        body = tidy(one_solid(body, 'hub + feet'))
+        body = merge(one_solid(body, 'hub + feet'))
         wrong = misplaced_material(body, head)
         if wrong:
             raise RuntimeError(f'hub + feet: {wrong} material test lines are wrong')
@@ -254,9 +267,9 @@ def build(d, post='fused', post_step=None):
     if post_step:
         part = cq.importers.importStep(post_step).val()
         X = V(d['pose']['xref'])
-        body = tidy(body.fuse(part.moved(cq.Location(cq.Plane(V(d['pose']['hubTop']), X, V(A))))))
+        body = merge(body.fuse(part.moved(cq.Location(cq.Plane(V(d['pose']['hubTop']), X, V(A))))))
     elif post == 'fused':
-        body = tidy(body.fuse(placed_post(d, make_shaft().val() if merged else None)))
+        body = merge(body.fuse(placed_post(d, make_shaft().val() if merged else None)))
     body = one_solid(body, 'post')
 
     for f in d['feet']:
@@ -264,7 +277,7 @@ def build(d, post='fused', post_step=None):
             continue
         o = start(f, d)
         strip = one_solid(sheet.intersect(stadium(f, o, np.array(f['axis'], float), w, 2.0)), f['label'])
-        body = tidy(body.fuse(strip))
+        body = merge(body.fuse(strip))
         if not all(s.isValid() for s in body.Solids()):
             raise RuntimeError(f"{f['label']}: could not join it to what it crosses; turn it a little")
     # After all feet are joined, so that a crossing foot cannot fill a hole in again
@@ -272,7 +285,7 @@ def build(d, post='fused', post_step=None):
         for j, h in enumerate(f['holes']):
             body = cut_hole(body, h, P, f"{f.get('label', f'foot {i + 1}')} hole {j + 1}")
     if d.get('components'):
-        body = add_parts(body, d, bottom, g)
+        body = add_parts(body, d, bottom, g, merge)
     return body, info
 
 
@@ -304,7 +317,7 @@ def outer_solid(c, bottom, g, seam):
     return one_solid(body.intersect(above), c['label'])
 
 
-def add_parts(body, d, bottom, g):
+def add_parts(body, d, bottom, g, merge):
     """Fuse the parts on, then cut openings and angled holes. Every try is measured."""
     parts, why = d['components'], []
     face = cq.Face(BRepBuilderAPI_MakeFace(bottom, 1e-6).Face())
@@ -326,7 +339,7 @@ def add_parts(body, d, bottom, g):
                 for q in c['screwAxes']:
                     p, u = np.array(q['point'], float), np.array(q['dir'], float)
                     out = out.cut(cylinder(p - low * u, u, c['screws']['diameter'] / 2, low + c['height'] / float(u @ a) + 0.6))
-            out = tidy(out)
+            out = merge(out)
             # Openings that cut into another part can leave a sliver of wall attached to nothing.
             crossed = any("opening cuts into it" in w for w in d.get('warnings', []))
             solids = [s for s in out.Solids() if s.Volume() > (30 if crossed else 1)]

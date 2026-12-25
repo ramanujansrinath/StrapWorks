@@ -41,7 +41,12 @@ export function upgrade(j) {
   return { ...d, components: d.components.map((c) => ({ tilt: [0, 0], turn: 0, ...c })) };
 }
 
-// ---------- for now the app and the fit still work with exactly one headpost ----------
+/** A design in the current format -> what conform() takes. */
+export const fitInputs = ({ components, params }) => ({
+  components: components.map((c) => ({ type: c.type, point: c.point, axis: tilted(c.normal, c.tilt), turn: c.turn, feet: c.feet })), params,
+});
+
+// ---------- for now the app still works with exactly one headpost ----------
 
 /** The app's working state -> a design. */
 export function pack({ point, normal, tilt, axis, lock, postTurn, feet, parts, keepouts, margin, params }, skull) {
@@ -56,13 +61,4 @@ export function unpack({ components, straps, keepouts, margin, params }) {
   if (straps.length) throw new Error('it has straps, which this version cannot show yet');
   const [{ point, normal, tilt, turn, feet, lock = false }] = posts;
   return { point, normal, tilt, axis: tilted(normal, tilt), lock, postTurn: turn, feet, parts: components.filter((c) => c.type !== 'post'), keepouts, margin, params };
-}
-
-/** A design in the current format -> what conform() takes. */
-export function fitInputs(design) {
-  const { point, axis, postTurn, feet, parts, params } = unpack(design);
-  return {
-    pose: { point, axis, postTurn }, feet, params,
-    parts: parts.map((c) => ({ type: c.type, point: c.point, axis: tilted(c.normal, c.tilt), turn: c.turn, feet: c.feet })),
-  };
 }
