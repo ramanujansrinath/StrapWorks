@@ -32,15 +32,5 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libgl1 libxrender1
       - run: npm ci
       - run: pip install -r requirements.txt
-      - name: Make a design
-        run: >
-          node scripts/design.mjs --synthetic '{"radii":[34,44,31],"bump":0.3}' --at 2,-3
-          --feet 80:3,-40:2,-160:2:6 --tilt 4,-3 --part chamber@-16,16:0/150:1 --out design.json
-      - name: Export and check STEP
-        run: |
-          python backend/export_step.py design.json part.step
-          python backend/validate_step.py design.json part.step
-      - name: Export and check STL
-        run: |
-          python backend/export_stl.py design.json part.stl
-          python -c "import trimesh; assert trimesh.load('part.stl').is_watertight"
+      - name: Export the reference designs as STEP and STL, and check them
+        run: python scripts/check_designs.py --step

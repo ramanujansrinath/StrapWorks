@@ -39,7 +39,7 @@ Opens http://localhost:8765. Load your skull with **Open STL…**, or put it in 
 - **Keep-outs:** circles and squares, size, turn, margin
 - **Hub:** diameter, height, fillet
 - **Foot:** thickness, width
-- **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter
+- **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter. Defaults suit Synthes 2.7 mm cortex screws
 - **Fit:** clearance to bone, minimum bone thickness, how tight a valley to span
 
 The post shape is fixed; it is defined in `backend/post.py`.

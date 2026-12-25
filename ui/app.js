@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Skull, parseBinarySTL } from '../src/skull.js';
 import { DEFAULTS, localFrame } from '../src/conform.js';
 import { tilted, inBore } from '../src/components.js';
+import { fitInputs } from '../src/design.js';
 import { keepFrame, halfSize, insideKeepout, keepoutWarnings } from '../src/keepout.js';
 import postMesh from '../src/post-mesh.json';
 import { add, sub, mul, mad, dot, cross, unit, reject } from '../src/vec.js';
@@ -223,19 +224,17 @@ function onWorker({ data: m }) {
   if (pending) { const p = pending; pending = null; send(p); }
 }
 function send(p) { if (busy) { pending = p; return; } busy = true; worker.postMessage(p); }
-const buildParts = () => state.parts.map((c) => ({ type: c.type, point: c.point, axis: tilted(c.normal, c.tilt), turn: c.turn, feet: c.feet }));
-const pose = () => ({ point: state.point, axis: state.axis, postTurn: state.postTurn });
 /** Refit. While dragging use the coarse grid, then the full one once things settle. */
 function update(quick = false) {
   if (!skull || !state.point) return;
-  send({ type: 'preview', id: ++seq, quick, pose: pose(), feet: state.feet, params: state.params, parts: buildParts() });
+  send({ type: 'preview', id: ++seq, quick, ...fitInputs(state) });
   clearTimeout(settle);
   if (quick) settle = setTimeout(() => update(false), 200);
 }
 function fullDesign() {
   return new Promise((resolve, reject) => {
     designWait = { resolve, reject };
-    worker.postMessage({ type: 'design', pose: pose(), feet: state.feet, params: state.params, parts: buildParts() });
+    worker.postMessage({ type: 'design', ...fitInputs(state) });
   });
 }
 

@@ -16,6 +16,7 @@ export const DEFAULTS = {
   firstGap: 4.681,      // hub edge to centre of first hole
   interHoleGap: 5.969,  // centre to centre
   lastGap: null,        // second-last to last hole, centre to centre; null = same as interHoleGap
+  // Screws: Synthes 2.7 mm cortex, self-tapping, 5.0 mm rounded head.
   holeDiameter: 2.90, csinkDiameter: 5.50, csinkAngle: 90,
   filletRadius: 1.0,
   // The headpost (backend/post.py): fixed geometry, given here for clearance checks only.
