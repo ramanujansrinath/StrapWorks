@@ -1,9 +1,9 @@
-// Reference designs in test/designs: a saved design, the synthetic skull it stands on, and what came out of it.
+// Reference designs in test/designs: a saved design (version 1, so they also prove that old files still load), the synthetic skull it stands on, and what came out of it.
 import fs from 'node:fs';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
 import { conform } from '../src/conform.js';
-import { fitInputs } from '../src/design.js';
+import { fitInputs, upgrade } from '../src/design.js';
 
 const dir = new URL('./designs/', import.meta.url);
 export const names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
@@ -11,7 +11,7 @@ export const path = (name) => new URL(`${name}.json`, dir);
 export const read = (name) => JSON.parse(fs.readFileSync(path(name)));
 
 export function fit({ skull, design }) {
-  const { pose, feet, params, parts } = fitInputs(design);
+  const { pose, feet, params, parts } = fitInputs(upgrade(design));
   return conform(new Skull(syntheticSkull(skull)).cast, pose, feet, params, parts);
 }
 

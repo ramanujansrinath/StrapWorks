@@ -70,7 +70,7 @@ def export(req):
 
 def save(req):
     """The design file and an STL of it. The design is kept even if the STL cannot be made."""
-    if req['saved'].get('app') != 'headpost-designer':
+    if req['saved'].get('app') != 'strapworks':
         raise ValueError('not a design')
     os.makedirs(OUT, exist_ok=True)
     with EXPORT_LOCK:

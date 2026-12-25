@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Skull, parseBinarySTL } from '../src/skull.js';
 import { DEFAULTS, localFrame } from '../src/conform.js';
 import { tilted, inBore } from '../src/components.js';
-import { fitInputs } from '../src/design.js';
+import { fitInputs, pack, unpack, upgrade } from '../src/design.js';
 import { keepFrame, halfSize, insideKeepout, keepoutWarnings } from '../src/keepout.js';
 import postMesh from '../src/post-mesh.json';
 import { add, sub, mul, mad, dot, cross, unit, reject } from '../src/vec.js';
@@ -224,17 +224,19 @@ function onWorker({ data: m }) {
   if (pending) { const p = pending; pending = null; send(p); }
 }
 function send(p) { if (busy) { pending = p; return; } busy = true; worker.postMessage(p); }
+/** The design as it would be saved. */
+const saved = () => pack({ ...state, normal }, { name: skullInfo.name, scale: skullInfo.scale });
 /** Refit. While dragging use the coarse grid, then the full one once things settle. */
 function update(quick = false) {
   if (!skull || !state.point) return;
-  send({ type: 'preview', id: ++seq, quick, ...fitInputs(state) });
+  send({ type: 'preview', id: ++seq, quick, ...fitInputs(saved()) });
   clearTimeout(settle);
   if (quick) settle = setTimeout(() => update(false), 200);
 }
 function fullDesign() {
   return new Promise((resolve, reject) => {
     designWait = { resolve, reject };
-    worker.postMessage({ type: 'design', ...fitInputs(state) });
+    worker.postMessage({ type: 'design', ...fitInputs(saved()) });
   });
 }
 
@@ -720,9 +722,7 @@ $('scale').onchange = (e) => useSkull(skullBytes, { ...skullInfo, scale: Number(
 
 // ---------- save, load, export ----------
 $('save').onclick = async () => {
-  const { point, axis, tilt, lock, postTurn, feet, keepouts, parts, margin, params } = state;
-  const saved = { app: 'headpost-designer', version: 1, skull: { name: skullInfo.name, scale: skullInfo.scale }, normal, point, axis, tilt, lock, postTurn, feet, keepouts, parts, margin, params };
-  const body = JSON.parse(JSON.stringify({ name: $('name').value, saved })), p = document.createElement('p');
+  const body = JSON.parse(JSON.stringify({ name: $('name').value, saved: saved() })), p = document.createElement('p');
   $('save').disabled = true; $('save').textContent = 'Saving…';
   try {
     body.design = await fullDesign().catch(() => null);      // the design itself is saved even if this fails
@@ -739,18 +739,15 @@ $('loadFile').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
   try {
-    const j = JSON.parse(await f.text());
-    if (j.app !== 'headpost-designer') throw new Error('not a saved headpost design');
+    const j = upgrade(JSON.parse(await f.text())), { normal: n, ...next } = unpack(j);      // refuse a bad file before changing anything
     if (j.skull.name !== skullInfo?.name) {
       if (!listed(j.skull.name) || skullInfo?.id) throw new Error(`it was made on "${j.skull.name}". Open that skull first, then load the design`);
       const b = await fetchSkull(j.skull.name); $('skulls').value = j.skull.name;
       await useSkull(b, { name: j.skull.name, scale: j.skull.scale }, false);
     } else if (Math.abs(j.skull.scale / skullInfo.scale - 1) > 1e-6) await useSkull(skullBytes, { ...skullInfo, scale: j.skull.scale }, false);
-    const { point, axis, tilt, lock, postTurn = 0, feet, keepouts = [], parts = [], margin = 0, params } = j;
-    delete params.postDiameter; delete params.postHeight;      // from before the real headpost
-    $('postTurn').value = postTurn;
-    Object.assign(state, { point, axis, tilt, lock, postTurn, feet, keepouts, parts: parts.map((c) => ({ ...c, feet: c.feet ?? [] })), margin, params }); normal = j.normal; hits = []; selected = null; $('margin').value = margin; closePop(); keepTable(); partTable();
-    $('lock').checked = lock; $('name').value = f.name.replace(/(\.design)?\.json$/, '');
+    Object.assign(state, next); normal = n; hits = []; selected = null;
+    $('postTurn').value = state.postTurn; $('margin').value = state.margin; closePop(); keepTable(); partTable();
+    $('lock').checked = state.lock; $('name').value = f.name.replace(/(\.design)?\.json$/, '');
     showTilt(); feetTable(); paramTable(); look(add(state.axis, [0.4, -0.8, 0])); update();
   } catch (x) { list([`Cannot load ${f.name}: ${x.message}`]); }
 };
