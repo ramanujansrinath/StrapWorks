@@ -1,6 +1,6 @@
 """Export the reference designs in test/designs and check them.
     python scripts/check_designs.py            STL: compared with the recorded volume, size and number of pieces
-    python scripts/check_designs.py --step     also build every STEP file and measure it (about a minute)
+    python scripts/check_designs.py --step     also build every STEP file and measure it (about two minutes)
     python scripts/check_designs.py --write    record the STL figures, after a change that is meant to alter them"""
 import json, os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor

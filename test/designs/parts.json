@@ -484,6 +484,20 @@
   ],
   "components": [
    {
+    "label": "the post",
+    "base": [
+     0,
+     -14.0169,
+     35.6017
+    ],
+    "axis": [
+     -0.0003,
+     -0.2026,
+     0.9793
+    ],
+    "attached": true
+   },
+   {
     "label": "pedestal base 1",
     "base": [
      13.0478,
@@ -512,6 +526,7 @@
     "attached": true
    }
   ],
+  "pieces": 1,
   "warnings": [],
   "notes": [
    "foot 1: moved hole 2 by +22.4 mm to clear pedestal base 1",
@@ -521,12 +536,12 @@
  },
  "stl": {
   "pieces": 1,
-  "volume": 7407.4,
+  "volume": 7407.8,
   "bounds": [
    [
     -34.82,
     -33.74,
-    20.31
+    20.3
    ],
    [
     24.03,

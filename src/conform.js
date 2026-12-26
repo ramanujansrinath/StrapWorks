@@ -572,7 +572,7 @@ function conformOnce(cast, components, options, grow, need) {
     return {
       partClearance: others.length ? partClear : null,
       supported: bad === 0, unsupportedFraction: bad / all, boneThickness: bone, firstVoid,
-      driverClearance: clear, blockedByPost: by, seatDrop, seatRise, gap: d1 === null ? null : d1 - 3, csinkClearance: Math.min(...posts.map((c) => len(reject(sub(q, c.base), c.axis)) - c.radius)) - P.csinkDiameter / 2,
+      driverClearance: posts.length ? clear : null, blockedByPost: by, seatDrop, seatRise, gap: d1 === null ? null : d1 - 3, csinkClearance: posts.length ? Math.min(...posts.map((c) => len(reject(sub(q, c.base), c.axis)) - c.radius)) - P.csinkDiameter / 2 : null,
     };
   }
 
@@ -644,6 +644,7 @@ function conformOnce(cast, components, options, grow, need) {
   };
   // Which piece the others are described against: the first post's, else the first component's.
   const first = Math.max(0, parts.findIndex(isPost)), joined = reachable(first);
+  const pieces = new Set(parts.map((_, k) => Math.min(...reachable(k)))).size;
   const main = parts[first].label === 'the post' ? 'the headpost' : parts[first].label;
   parts.forEach((c, k) => {
     c.attached = joined.has(k);
@@ -691,8 +692,8 @@ function conformOnce(cast, components, options, grow, need) {
     if (o.seatRise > 0.3) warnings.push(`${id}: skull rises beside the screw, foot stands ${o.seatRise.toFixed(2)} mm above the countersink rim`);
     if (o.gap > 1) warnings.push(`${id}: ${o.gap.toFixed(2)} mm gap under the screw`);
     if (o.partClearance !== null && o.partClearance < 0) warnings.push(`${id}: ${P.driverDiameter} mm driver hits a chamber or pedestal base by ${(-o.partClearance).toFixed(2)} mm`);
-    if (o.csinkClearance < 0) warnings.push(`${id}: countersink runs into the hub`);
-    if (o.driverClearance < 0)
+    if (o.csinkClearance !== null && o.csinkClearance < 0) warnings.push(`${id}: countersink runs into the hub`);
+    if (o.driverClearance !== null && o.driverClearance < 0)
       warnings.push(o.driverClearance < -P.driverDiameter / 2 ? `${id}: ${o.blockedByPost} leans over this screw, no straight driver can reach it`
         : `${id}: ${P.driverDiameter} mm driver hits ${o.blockedByPost === 'the post' ? 'the hub/post' : o.blockedByPost} by ${(-o.driverClearance).toFixed(2)} mm`);
   }));
@@ -716,7 +717,7 @@ function conformOnce(cast, components, options, grow, need) {
 
   const design = {
     version: 2, units: 'mm', params: P, patch: { nu: g, nv: g, spacing: h, bottom, top },
-    components: parts, feet: outFeet, notes, baseRadius: R, warnings,
+    components: parts, feet: outFeet, pieces, notes, baseRadius: R, warnings,
   };
   Object.defineProperty(design, 'surface', { value: patch });   // for the preview; not saved
   Object.defineProperty(design, 'sampled', { value: dirs.map((q) => q.end) });   // how far each foot was fitted to bone

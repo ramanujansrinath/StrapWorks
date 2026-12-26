@@ -11,7 +11,7 @@ export function asHeadpost(d) {
     version: 1, units: d.units, params: d.params,
     pose: { centre: post.base, axis: post.axis, xref: angleZero(post.axis), hubTop: mad(post.base, post.axis, post.height), postTurn: post.turn },
     patch: d.patch, components: d.components.filter((_, k) => k !== at), feet: [...feet.filter((f) => f.part === null), ...feet.filter((f) => f.part !== null)],
-    notes: d.notes, hubFit: post.fit, baseRadius: d.baseRadius, warnings: d.warnings,
+    pieces: d.pieces, notes: d.notes, hubFit: post.fit, baseRadius: d.baseRadius, warnings: d.warnings,
   };
   const order = [...feet.keys()].sort((a, b) => (feet[a].part !== null) - (feet[b].part !== null) || a - b);
   Object.defineProperty(out, 'surface', { value: d.surface });       // for the preview; not saved

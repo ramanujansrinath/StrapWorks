@@ -63,3 +63,15 @@ test('the order of the components does not matter to where the screws go', () =>
 test('wide layouts are fitted to the bone', () => {
   for (const w of [14, 20, 26, 30]) sound(go([at('post', -w, 0, legs(180, 90)), at('post', w, 0, legs(0, 90)), at('chamber', 0, w, legs(90))]), `wide ${w}`);
 });
+
+test('the number of separate pieces is counted, joined or not', () => {
+  const pieces = (...list) => go(list).pieces;
+  assert.equal(pieces(at('post', 0, 0, legs(0)), at('chamber', 0, -28, legs(200))), 2);
+  assert.equal(pieces(at('chamber', -20, 0, legs(180)), at('chamber', 20, 0, legs(0)), at('pedestal', 0, -30, legs(-90))), 3);
+  assert.equal(pieces(at('post', -10, 0, legs(0, 180)), at('post', 10, 0, legs(180, 0))), 1);
+});
+
+test('without a post, nothing is measured against one', () => {
+  const d = go([at('chamber', 0, 0, legs(0, 120))]);
+  for (const f of d.feet) for (const h of f.holes) assert.deepEqual([h.driverClearance, h.csinkClearance, h.blockedByPost], [null, null, null]);
+});

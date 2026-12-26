@@ -236,7 +236,23 @@
     ]
    }
   ],
-  "components": [],
+  "components": [
+   {
+    "label": "the post",
+    "base": [
+     0,
+     0,
+     33.0529
+    ],
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "attached": true
+   }
+  ],
+  "pieces": 1,
   "warnings": [],
   "notes": []
  },

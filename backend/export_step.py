@@ -2,15 +2,17 @@
 
     python backend/export_step.py design.json out.step [--post fused|none] [--post-step post.step]
 
-Plan: fit B-spline undersides/topsides to the shared grids, close them into an oversized
-slab, intersect with the stadium prisms, add a hub trimmed by the same underside surface,
-fillet, add post, cut holes. Then add chambers and pedestal bases (trimmed by the same underside),
-and cut the chamber openings and angled screw holes through everything.
+Plan: fit B-spline undersides/topsides to the shared grids and close them into an oversized slab.
+Every post: a hub trimmed by the same underside surface, its feet (slab cut to their outlines), a
+fillet, the post on top. Join those, then the feet of the other components, and cut the screw holes.
+Then add chambers and pedestal bases (trimmed by the same underside), and cut the chamber openings
+and angled screw holes through everything. Any number of each, also none.
 """
-import argparse, json, math, sys, time
+import argparse, math, sys, time
 import numpy as np
 import cadquery as cq
 from scipy.interpolate import BSpline
+from design import feet_of, frame, near, others, posts, read, start, sunk, tail
 from post import BASE_H, BASE_R, make_post, make_shaft
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
                                 BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing)
@@ -89,7 +91,7 @@ def height_range(foot, centre):
     return min(0.0, z) - 15, max(0.0, z) + 15
 
 
-def stadium(foot, centre, A, half_width, back):
+def stadium(foot, centre, half_width, back):
     """Foot planform extruded along the last hole's normal; round end centred on that hole.
     The inner end is cut parallel to the post, `back` past its axis, so it stays inside the hub."""
     n, s, e = (np.array(foot[k], float) for k in ('endAxis', 'side', 'endCentre'))
@@ -121,11 +123,6 @@ def hole_tool(h, P, turn=0.0):
     prof = [(0, -3), (r, -3), (r, z0), (R + up * k, T + up), (0, T + up)]
     return (cq.Workplane(cq.Plane(V(p), normal=V(n)).rotated((0, 0, turn))).transformed(rotate=(90, 0, 0))
             .polyline(prof).close().revolve(360, (0, 0), (0, 1)).val())
-
-
-def start(foot, d):
-    """Point on the axis a foot starts from: the post's, or that of its chamber or pedestal base."""
-    return np.array(foot.get('origin') or d['pose']['centre'], float)
 
 
 def hole_is_open(body, h, P):
@@ -173,12 +170,10 @@ def one_solid(shape, what):
     return s[0]
 
 
-def placed_post(d, solid=None):
+def placed_post(c, solid=None):
     """The headpost on top of the hub. Turn 0: its flat front faces away from the 90 degree direction."""
-    A, X = (np.array(d['pose'][k], float) for k in ('axis', 'xref'))
-    t = math.radians(d['pose'].get('postTurn', 0))
-    x = math.cos(t) * X + math.sin(t) * np.cross(A, X)
-    return (solid or make_post()).moved(cq.Location(cq.Plane(V(d['pose']['hubTop']), V(x), V(A))))
+    b, a, x, _ = frame(c)
+    return (solid or make_post()).moved(cq.Location(cq.Plane(V(b + c['height'] * a), V(x), V(a))))
 
 
 def build(d, post='fused', post_step=None):
@@ -195,8 +190,8 @@ def build(d, post='fused', post_step=None):
 
 
 def build_once(d, post, post_step, merge):
-    P, info = d['params'], {}
-    for c in d.get('components', []):
+    P, info = d['params'], {'fillet': d['params']['filletRadius'], 'attempts': 0}
+    for c in d['components']:
         if c.get('overhang'):
             raise RuntimeError(f"{c['label']} cannot be built here: its wall runs past the edge of the skull; move or tilt it")
     g = d['patch']
@@ -204,39 +199,71 @@ def build_once(d, post, post_step, merge):
     bottom, e1 = fit_surface(grid('bottom'), g['spacing'])
     top, e2 = fit_surface(grid('top'), g['spacing'])
     info['fit_error'] = max(e1, e2)   # over the whole patch; smaller under the feet
+    sheet, body = slab(bottom, top), None
 
-    c, A = np.array(d['pose']['centre'], float), np.array(d['pose']['axis'], float)
-    hubR = P['hubDiameter'] / 2
-    w = P['footWidth'] / 2            # feet end inside the hub, corners included
-    back = min(2.0, 0.8 * math.sqrt(max(0.0, hubR ** 2 - w ** 2)))
-    sheet, above = slab(bottom, top), above_near(bottom, g, c, A, hubR, 30)
-    low = 1 + max(0.0, max(float((c - q) @ A) for q in rim(d, hubR)))
+    def join(piece, what):
+        if body is None:
+            return piece
+        out = merge(body.fuse(piece))
+        if not all(s.isValid() for s in out.Solids()):
+            raise RuntimeError(f'{what}: could not join it to what it crosses; turn it a little')
+        return out
 
-    own = [f for f in d['feet'] if f.get('part') is None]        # the headpost's; those of parts come later
-    head = {**d, 'feet': own}
-    outlines = [stadium(f, c, A, w, back) for f in own]
-    plan = outlines[0]
+    for c in posts(d):
+        piece, r, tries = post_piece(d, c, sheet, bottom, post, post_step, merge)
+        body = join(piece, c['label'])
+        info['fillet'], info['attempts'] = min(info['fillet'], r), info['attempts'] + tries
+    for f in d['feet']:
+        c = d['components'][f['part']]
+        if c['type'] == 'post':
+            continue
+        shape = sheet.intersect(stadium(f, start(f, d), P['footWidth'] / 2, tail(f, d)))
+        body = join(one_solid(shape, f['label']), f['label'])
+    # After all feet are joined, so that a crossing foot cannot fill a hole in again
+    for f in d['feet']:
+        for j, h in enumerate(f['holes']):
+            body = cut_hole(body, h, P, f"{f['label']} hole {j + 1}")
+    if others(d):
+        body = add_parts(body, d, bottom, g, merge)
+    if body is None:
+        raise RuntimeError('there is nothing to build')
+    n = len(body.Solids())
+    if n > d['pieces']:
+        raise RuntimeError(f"came out as {n} separate pieces, {d['pieces']} expected")
+    return body, info
+
+
+def post_piece(d, c, sheet, bottom, post, post_step, merge):
+    """One post with its hub and feet: the solid, its fillet radius, and how many tries it took."""
+    P, own, (b, A, X, _) = d['params'], feet_of(d, c), frame(c)
+    hubR, low = c['radius'], sunk(d, c)
+    alone = {**d, 'feet': own}
+    above = above_near(bottom, d['patch'], b, A, hubR, 30)
+    outlines = [stadium(f, b, P['footWidth'] / 2, tail(f, d)) for f in own]
+    plan = outlines[0] if own else None
     for o in outlines[1:]:
         plan = plan.fuse(o)
 
     # The post's disc is as wide as the hub: make the two in one, as fusing equal cylinders is unreliable.
     merged = post == 'fused' and not post_step and abs(hubR - BASE_R) < 1e-6
-    hub_top = P['hubHeight'] + (BASE_H if merged else 0)
+    hub_top = c['height'] + (BASE_H if merged else 0)
 
     def attempt(seam, radius, together):
         # Hub: starts below the skull-side surface and is trimmed by that same surface, so the
         # undersides of hub and feet are one surface.
-        core = cylinder(c - low * A, A, hubR, hub_top + low, seam)
+        core = cylinder(b - low * A, A, hubR, hub_top + low, seam)
         core = one_solid(core.intersect(above), 'hub')
+        if not own:
+            return core, radius
         # Fillet the hub against the untrimmed slab, where the junction is one closed loop, and
         # only then trim to the foot outlines. Filleting the trimmed feet is unreliable.
         whole = one_solid(merge(core.fuse(sheet)), 'hub + slab')
-        whole, r = fillet(whole, radius, junction_edges(whole, c, A, hubR, hub_top), c, A, hubR)
+        whole, r = fillet(whole, radius, junction_edges(whole, b, A, hubR, hub_top), b, A, hubR)
         body = core
         for o in [plan] if together else outlines:
             body = body.fuse(whole.intersect(o))
         body = merge(one_solid(body, 'hub + feet'))
-        wrong = misplaced_material(body, head)
+        wrong = misplaced_material(body, alone)
         if wrong:
             raise RuntimeError(f'hub + feet: {wrong} material test lines are wrong')
         return body, r
@@ -244,14 +271,14 @@ def build_once(d, post, post_step, merge):
     # Booleans can fail, or silently drop a foot, when edges line up badly. Moving the hub's
     # seam changes that; every result is tested, never trusted.
     best, why = None, []
-    for seam, together in ((s, t) for t in (True, False) for s in seam_directions(head)):
+    for seam, together in ((s, t) for t in (True, False) for s in seam_directions(own, c)):
         t0 = time.time()
         try:
             body, r = attempt(seam, P['filletRadius'], together)
         except Exception as e:
             why.append(str(e))
             if VERBOSE:
-                print(f'  attempt {len(why)} ({time.time() - t0:.1f} s): {e}', flush=True)
+                print(f"  {c['label']}, attempt {len(why)} ({time.time() - t0:.1f} s): {e}", flush=True)
             continue
         if best is None or r > best[1]:
             best = body, r
@@ -259,39 +286,15 @@ def build_once(d, post, post_step, merge):
             break
     if best is None:
         hints = [w for w in d.get('warnings', []) if 'sharp' in w or 'rises' in w]
-        raise RuntimeError('Could not build a sound solid (' + '; '.join(sorted(set(why))) + ').'
+        raise RuntimeError(f"Could not build {c['label']} as a sound solid (" + '; '.join(sorted(set(why))) + ').'
                            + (' Likely cause: ' + '; '.join(hints) if hints else ''))
-    body, info['fillet'] = best
-    info['attempts'] = len(why) + 1
-
+    body, r = best
     if post_step:
         part = cq.importers.importStep(post_step).val()
-        X = V(d['pose']['xref'])
-        body = merge(body.fuse(part.moved(cq.Location(cq.Plane(V(d['pose']['hubTop']), X, V(A))))))
+        body = merge(body.fuse(part.moved(cq.Location(cq.Plane(V(b + c['height'] * A), V(X), V(A))))))
     elif post == 'fused':
-        body = merge(body.fuse(placed_post(d, make_shaft().val() if merged else None)))
-    body = one_solid(body, 'post')
-
-    for f in d['feet']:
-        if f.get('part') is None:
-            continue
-        o = start(f, d)
-        strip = one_solid(sheet.intersect(stadium(f, o, np.array(f['axis'], float), w, 2.0)), f['label'])
-        body = merge(body.fuse(strip))
-        if not all(s.isValid() for s in body.Solids()):
-            raise RuntimeError(f"{f['label']}: could not join it to what it crosses; turn it a little")
-    # After all feet are joined, so that a crossing foot cannot fill a hole in again
-    for i, f in enumerate(d['feet']):
-        for j, h in enumerate(f['holes']):
-            body = cut_hole(body, h, P, f"{f.get('label', f'foot {i + 1}')} hole {j + 1}")
-    if d.get('components'):
-        body = add_parts(body, d, bottom, g, merge)
-    return body, info
-
-
-def frame(c):
-    b, a, x = (np.array(c[k], float) for k in ('base', 'axis', 'xref'))
-    return b, a, x, np.cross(a, x)
+        body = merge(body.fuse(placed_post(c, make_shaft().val() if merged else None)))
+    return one_solid(body, c['label']), r, len(why) + 1
 
 
 def above_near(bottom, g, b, a, radius, height):
@@ -319,14 +322,14 @@ def outer_solid(c, bottom, g, seam):
 
 def add_parts(body, d, bottom, g, merge):
     """Fuse the parts on, then cut openings and angled holes. Every try is measured."""
-    parts, why = d['components'], []
+    parts, why = others(d), []
     face = cq.Face(BRepBuilderAPI_MakeFace(bottom, 1e-6).Face())
     for seam in (0.13, 0.9, 1.7, 2.6, 3.9, 5.2):
         t0 = time.time()
         try:
             out, todo = body, [(c, outer_solid(c, bottom, g, seam + 0.37 * k)) for k, c in enumerate(parts)]
             for c, s in todo:                                 # parts that touch nothing stay separate solids
-                out = out.fuse(s)
+                out = out.fuse(s) if out is not None else s
                 if not all(q.isValid() for q in out.Solids()):
                     raise RuntimeError(f"could not join {c['label']}")
             for k, c in enumerate(parts):
@@ -344,8 +347,7 @@ def add_parts(body, d, bottom, g, merge):
             crossed = any("opening cuts into it" in w for w in d.get('warnings', []))
             solids = [s for s in out.Solids() if s.Volume() > (30 if crossed else 1)]
             scraps = [s.Volume() for s in out.Solids() if 1 < s.Volume() <= 30] if crossed else []
-            loose = sum(not c['attached'] for c in parts)
-            if not 1 <= len(solids) <= 1 + loose or not all(s.isValid() for s in solids):
+            if not 1 <= len(solids) <= d['pieces'] or not all(s.isValid() for s in solids):
                 raise RuntimeError(f'{len(solids)} solids, valid {[s.isValid() for s in solids]}')
             out = solids[0] if len(solids) == 1 else cq.Compound.makeCompound(solids)
             wrong = misplaced_material(out, d, skip_holes=True) , misplaced_parts(out, d, face)
@@ -363,29 +365,18 @@ def add_parts(body, d, bottom, g, merge):
                        + (' Likely cause: ' + '; '.join(hints) if hints else ''))
 
 
-def near_parts(d, pts, margin):
-    """Which points lie within `margin` of a chamber or pedestal base (their openings included)."""
-    out = np.zeros(len(pts), bool)
-    for c in d.get('components', []):
-        b, a, _, _ = frame(c)
-        z = (pts - b) @ a
-        out |= (np.linalg.norm(pts - b - np.outer(z, a), axis=1) < c['radius'] + margin) & (z > -c['radius'] - 8)
-    return out
-
-
 def misplaced_parts(body, d, underside):
     """Test lines along each part's axis: solid wall from the skull to its top, and nothing at all
     in openings and angled holes. `underside` is the fitted face the walls must end on."""
-    parts, P, bad = d['components'], d['params'], 0
-    cen, A = (np.array(d['pose'][k], float) for k in ('centre', 'axis'))
-    clear_of_post = lambda p: np.linalg.norm((p - cen) - ((p - cen) @ A) * A) > max(P['hubDiameter'], P['postDiameter']) / 2 + 1.5  # noqa: E731
+    parts, P, bad = others(d), d['params'], 0
+    wide = max(0.0, (P['postDiameter'] - P['hubDiameter']) / 2)        # the post's disc can be wider than its hub
     for k, c in enumerate(parts):
         b, a, x, y = frame(c)
         low = c['drop'] + 1.0
         ring = lambda r, n: [b + r * (math.cos(t) * x + math.sin(t) * y) for t in np.arange(n) * 2 * np.pi / n]  # noqa: E731
-        others = {'components': [o for i, o in enumerate(parts) if i != k]}
+        rest = parts[:k] + parts[k + 1:]
         wall = [p for r in ([10.7] if c['bore'] else [0.5, 3.0, 9.2]) for p in ring(r, 16)
-                if clear_of_post(p) and clear_of_post(p + c['height'] * a) and not near_parts(others, np.array([p, p + c['height'] * a]), 1).any()]
+                if not near(posts(d), np.array([p, p + c['height'] * a]), wide + 1.5).any() and not near(rest, np.array([p, p + c['height'] * a]), 1).any()]
         lines = [(p, a) for p in wall]
         for got, foot in zip(crossings(body, lines, -low - 3, c['height'] + 2), crossings(underside, lines, -low - 3, 1)):
             bad += len(got) != 2 or not foot or abs(got[0] - foot[-1]) > 0.03 or abs(got[1] - c['height']) > 0.01
@@ -398,31 +389,22 @@ def misplaced_parts(body, d, underside):
     return int(bad)
 
 
-def rim(d, hubR):
-    c, A = (np.array(d['pose'][k], float) for k in ('centre', 'axis'))
-    pts = np.array(d['patch']['bottom'], float)
-    rel = pts - c
-    rad = np.linalg.norm(rel - np.outer(rel @ A, A), axis=1)
-    return pts[rad < hubR + 1]
-
-
-def seam_directions(d):
+def seam_directions(feet, c):
     """Candidate hub seams, starting in the middle of the widest gap between feet."""
-    a = sorted(f['angle'] % 360 for f in d['feet'])
+    _, _, X, Y = frame(c)
+    a = sorted(math.degrees(math.atan2(np.dot(f['dir'], Y), np.dot(f['dir'], X))) % 360 for f in feet) or [0.0]
     g, x = max(((a[(i + 1) % len(a)] - v) % 360 or 360, v) for i, v in enumerate(a))
-    A, X = (np.array(d['pose'][k], float) for k in ('axis', 'xref'))
     for t in (x + g / 2, x + g * 0.3, x + 3.7):
         t = math.radians(t)
-        yield math.cos(t) * X + math.sin(t) * np.cross(A, X)
+        yield math.cos(t) * X + math.sin(t) * Y
 
 
 def test_nodes(d):
     """Grid nodes well inside a foot outline, and nodes just outside every foot."""
-    P, c = d['params'], np.array(d['pose']['centre'], float)
+    P = d['params']
     B, U = (np.array(d['patch'][k], float) for k in ('bottom', 'top'))
-    A, w = np.array(d['pose']['axis'], float), P['footWidth'] / 2
-    clear = np.linalg.norm((B - c) - np.outer((B - c) @ A, A), axis=1) - P['hubDiameter'] / 2 - P['filletRadius']
-    hidden = near_parts(d, B, 0.5) | near_parts(d, U, 0.5)
+    w = P['footWidth'] / 2
+    hidden = near(others(d), B, 0.5) | near(others(d), U, 0.5) | near(posts(d), B, P['filletRadius'] + 0.3)
     rng, inside, best = np.random.default_rng(0), [], np.full(len(B), -np.inf)
     for f in d['feet']:
         D, s, e, ax = (np.array(f[k], float) for k in ('dir', 'side', 'endCentre', 'endAxis'))
@@ -433,10 +415,10 @@ def test_nodes(d):
             m = np.where(along > 0, w - np.hypot(along, v), w - v)
             z, (lo, hi) = (q - e) @ ax, height_range(f, o)
             ms.append(np.where(((q - o) @ D > 0) & (z > lo + 2) & (z < hi - 2), m, -np.inf))
-        inside.append(rng.permutation(np.where((np.minimum(*ms) > 0.35) & (clear > 0.3) & ~hidden)[0])[:40])
+        inside.append(rng.permutation(np.where((np.minimum(*ms) > 0.35) & ~hidden)[0])[:40])
         best = np.maximum(best, np.maximum(*ms))
-    out = np.where((best < -0.35) & (best > -1.5) & (clear > 0.3) & ~hidden)[0]
-    return np.concatenate(inside), rng.permutation(out)[:25 * len(d['feet'])]
+    out = np.where((best < -0.35) & (best > -1.5) & ~hidden)[0]
+    return np.concatenate(inside or [out[:0]]), rng.permutation(out)[:25 * len(d['feet'])]
 
 
 def crossings(shape, lines, lo, hi):
@@ -456,18 +438,21 @@ def misplaced_material(body, d, skip_holes=False):
     B, U = (np.array(d['patch'][k], float) for k in ('bottom', 'top'))
     a, b = test_nodes(d)
     if skip_holes:
-        H = np.array([h['point'] for f in d['feet'] for h in f['holes']])
+        H = np.array([h['point'] for f in d['feet'] for h in f['holes']] or [[1e9] * 3])
         a = a[np.linalg.norm(B[a][:, None] - H[None], axis=2).min(1) > d['params']['csinkDiameter'] / 2 + 1.8]
     line = lambda k: [(B[i], U[i] - B[i]) for i in k]  # noqa: E731
     bad = sum(not x or abs(x[0]) > 0.05 or abs(x[-1] - T) > 0.05 for x in crossings(body, line(a), -1, T + 1))
     bad += sum(bool(x) for x in crossings(body, line(b), -0.2, T + 0.2))
-    # right beside the hub, where there is no foot, there must be nothing at all
-    P, (c, A, X) = d['params'], (np.array(d['pose'][k], float) for k in ('centre', 'axis', 'xref'))
-    beside = []
-    for t in np.arange(0, 2 * np.pi, np.pi / 45):
-        p = (P['hubDiameter'] / 2 + 0.12) * (math.cos(t) * X + math.sin(t) * np.cross(A, X))
-        if all((c + p - start(f, d)) @ np.array(f['dir']) < 0 or abs((c + p - start(f, d)) @ np.array(f['side'])) > P['footWidth'] / 2 + 0.1 for f in d['feet']) and not near_parts(d, np.array([c + p + z * A for z in (-3, 0, P['hubHeight'])]), 0.5).any():
-            beside.append((c + p, A))
+    # right beside each hub, where there is no foot, there must be nothing at all
+    P, beside, w = d['params'], [], d['params']['footWidth'] / 2 + 0.1
+    for k in posts(d):
+        c, A, X, Y = frame(k)
+        rest = [o for o in d['components'] if o is not k]
+        for t in np.arange(0, 2 * np.pi, np.pi / 45):
+            p = c + (k['radius'] + 0.12) * (math.cos(t) * X + math.sin(t) * Y)
+            if (all((p - start(f, d)) @ np.array(f['dir']) < 0 or abs((p - start(f, d)) @ np.array(f['side'])) > w for f in d['feet'])
+                    and not near(rest, np.array([p + z * A for z in (-3, 0, k['height'])]), P['filletRadius'] + 0.5).any()):
+                beside.append((p, A))
     return bad + sum(bool(x) for x in crossings(body, beside, -6, P['hubHeight'] - 0.05))
 
 
@@ -514,7 +499,7 @@ def main():
     ap.add_argument('--post-step')
     ap.add_argument('-v', action='store_true', help='report failed attempts')
     a = ap.parse_args()
-    d = json.load(open(a.design))
+    d = read(a.design)
     try:
         body, info = build(d, a.post, a.post_step)
     except RuntimeError as e:
@@ -522,7 +507,7 @@ def main():
         return 2
     cq.exporters.export(cq.Workplane(obj=body), a.out)
     print(f"{a.out}: volume {body.Volume():.1f} mm3, {len(body.Faces())} faces, "
-          f"surface fit error {info['fit_error'] * 1000:.1f} um, fillet {info['fillet']:.2f} mm, {info['attempts']} attempt(s)")
+          f"surface fit error {info['fit_error'] * 1000:.1f} um, fillet {info['fillet']:.2f} mm, {max(1, info['attempts'])} attempt(s)")
     if info['fillet'] < d['params']['filletRadius']:
         print(f"WARNING fillet reduced from {d['params']['filletRadius']} mm to {info['fillet']:.2f} mm")
 

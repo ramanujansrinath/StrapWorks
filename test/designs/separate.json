@@ -371,6 +371,20 @@
   ],
   "components": [
    {
+    "label": "the post",
+    "base": [
+     4.0173,
+     -18.0455,
+     34.4788
+    ],
+    "axis": [
+     0.1043,
+     -0.2748,
+     0.9558
+    ],
+    "attached": true
+   },
+   {
     "label": "chamber 1",
     "base": [
      -5.8951,
@@ -385,6 +399,7 @@
     "attached": false
    }
   ],
+  "pieces": 2,
   "warnings": [],
   "notes": [
    "chamber 1: separate from the headpost, held by its own feet"
@@ -392,7 +407,7 @@
  },
  "stl": {
   "pieces": 2,
-  "volume": 5543.4,
+  "volume": 5543.9,
   "bounds": [
    [
     -19.94,
