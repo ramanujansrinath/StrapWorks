@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseBinarySTL, Skull } from '../src/skull.js';
-import { conformHeadpost as conform } from '../src/headpost.js';
+import { fitPost as conform } from './one-post.js';
 import { tilted } from '../src/components.js';
 
 // A layout reaching far round the head: the sampled area wraps to the far side, which must not count as "under a foot".
@@ -16,5 +16,5 @@ test('a wide layout with full contact is not reported as bridged', { skip: !fs.e
   const feet = [[55.2, 2], [-26.5, 1], [-155.5, 1], [157.7, 2], [106.5, 4]].map(([angle, holes]) => ({ angle, holes }));
   const d = conform(skull.cast, { point: [-2.7027, -18.2631, 41.4596], axis: [0.0861056, -0.003255, 0.9962807] }, feet, { grid: 1 }, parts);
   for (const f of d.feet) assert.ok(f.fit.bridgedFraction < 0.02, `${f.label}: ${f.fit.bridgedFraction}`);
-  assert.deepEqual(d.warnings, ['foot 1 hole 1: the post leans over this screw, no straight driver can reach it']);
+  assert.deepEqual(d.warnings, ['headpost 1 strap 1 hole 1: headpost 1 leans over this screw, no straight driver can reach it']);
 });

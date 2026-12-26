@@ -6,67 +6,60 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<nav id="tools" aria-label="Tools">
+  <button data-panel="open" data-tip="Open" aria-label="Open" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 18V6h6l2 2.5h8V11M3 18l3-7h16l-3 7z"/></svg></button>
+  <button data-panel="save" id="tool-save" data-tip="Save and export" aria-label="Save and export" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4 16v4h16v-4"/></svg></button>
+  <hr>
+  <button data-panel="checks" id="tool-checks" data-tip="Checks" aria-label="Checks" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v5.5c0 4.6-3.3 7.9-8 9.5-4.7-1.6-8-4.9-8-9.5V6zM8.5 12l2.5 2.5 4.5-5"/></svg></button>
+  <button data-panel="dimensions" data-tip="Dimensions" aria-label="Dimensions" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/></svg></button>
+  <hr>
+  <button data-panel="help" data-tip="Mouse" aria-label="How to use the mouse" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.350-1 .8-1 1.7M12 16.5v.2"/></svg></button>
+</nav>
 <main id="view">
   <canvas id="canvas"></canvas>
-  <div id="views">
-    <button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button><button data-view="post">Along post</button>
-    <button id="skullToggle">Hide skull</button>
-    <label><input type="checkbox" id="ghost"> See-through skull</label>
+  <div class="panel" id="panel-open" hidden>
+    <header><h2>Open</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
+    <div class="row"><label for="skulls">Skull</label><select id="skulls"></select></div>
+    <div class="row"><label for="scale">File units</label>
+      <select id="scale"><option value="1">mm</option><option value="0.03937007874015748">mm × 25.4</option><option value="25.4">inches</option><option value="10">cm</option><option value="1000">m</option></select></div>
+    <p id="size" class="note"></p>
+    <div class="row"><button id="openSkull">Open skull STL…</button><button id="load">Open design…</button></div>
+    <input type="file" id="skullFile" accept=".stl" hidden><input type="file" id="loadFile" accept=".json" hidden>
+    <p id="fileNote" class="note alert" role="alert"></p>
   </div>
-  <div id="help">
-    <b>Drag post</b> move &nbsp; <b>Drag foot</b> swing &nbsp; <b>Shift-drag post</b> tilt &nbsp; <b>Shift-drag foot</b> rotate all<br>
-    <b>Click skull</b> add chamber, pedestal base or keep-out &nbsp; <b>Drag elsewhere</b> orbit &nbsp; <b>Right-drag</b> pan &nbsp; <b>Scroll</b> zoom
+  <div class="panel" id="panel-save" hidden>
+    <header><h2>Save and export</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
+    <div class="row"><label for="name">Name</label><input id="name" value="headpost"></div>
+    <button id="save" class="wide">Save design + STL</button>
+    <button id="export" class="wide" disabled>Export STEP</button>
+    <div id="result"></div>
   </div>
-  <div id="pop" hidden></div>
+  <div class="panel large" id="panel-checks" hidden>
+    <header><h2>Checks</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
+    <ul id="warnings"></ul>
+    <table id="report" hidden><thead><tr><th>Strap</th><th title="Largest gap between strap and bone">Gap, mm</th><th>Bone at screws, mm</th><th title="Room between the screwdriver and the nearest headpost">Driver, mm</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="panel" id="panel-dimensions" hidden>
+    <header><h2>Dimensions, mm</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
+    <div id="params"></div>
+    <p class="note">Screw holes start at the size for Synthes 2.7 mm cortex screws.</p>
+  </div>
+  <div class="panel" id="panel-help" hidden>
+    <header><h2>Mouse</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
+    <dl><dt>Drag a component</dt><dd>move it</dd><dt>Drag its strap</dt><dd>swing it</dd><dt>Right-click anything</dt><dd>its options: tilt, turn, straps, hide the skull</dd><dt>Drag elsewhere</dt><dd>turn the view</dd><dt>Right-drag</dt><dd>shift the view</dd><dt>Scroll</dt><dd>zoom</dd></dl>
+  </div>
+  <div id="views" role="group" aria-label="View">
+    <button data-view="top" data-tip="View from the top" aria-label="View from the top"><svg viewBox="0 0 24 24"><path class="face" d="M12 3l8 4.5-8 4.5-8-4.5z"/><path d="M4 7.5v9l8 4.5 8-4.5v-9M12 12v9"/></svg></button>
+    <button data-view="front" data-tip="View from the front" aria-label="View from the front"><svg viewBox="0 0 24 24"><path class="face" d="M4 7.5l8 4.5v9l-8-4.5z"/><path d="M4 7.5L12 3l8 4.5v9L12 21M12 12l8-4.5"/></svg></button>
+    <button data-view="side" data-tip="View from the side" aria-label="View from the side"><svg viewBox="0 0 24 24"><path class="face" d="M20 7.5L12 12v9l8-4.5z"/><path d="M20 7.5L12 3 4 7.5v9l8 4.5M12 12L4 7.5"/></svg></button>
+  </div>
+  <button id="showSkull" hidden>Show skull</button>
+  <div id="menu" hidden></div>
   <div id="busy">Loading skull…</div>
 </main>
 <aside>
   <h1>StrapWorks</h1>
-  <section>
-    <h2>Skull</h2>
-    <div class="row"><select id="skulls" aria-label="Skull file"></select><button id="openSkull">Open STL…</button></div>
-    <input type="file" id="skullFile" accept=".stl" hidden>
-    <div class="row"><label for="scale">File units</label>
-      <select id="scale"><option value="1">mm</option><option value="0.03937007874015748">mm × 25.4</option><option value="25.4">inches</option><option value="10">cm</option><option value="1000">m</option></select></div>
-    <p id="size" class="note"></p>
-  </section>
-  <section>
-    <h2>Feet</h2>
-    <table id="feet" class="feet"><thead><tr><th></th><th>Angle°</th><th>Holes</th><th title="Hub edge to centre of first hole, mm">First gap</th><th title="Centre to centre, mm">Between</th><th title="Second-last to last hole, mm. Blank = same as Between">Last gap</th><th></th></tr></thead><tbody></tbody></table>
-    <div class="row"><button id="addFoot">Add foot</button><button id="even">Space evenly</button></div>
-  </section>
-  <section>
-    <h2>Chambers and pedestal bases</h2>
-    <p class="note">Click the skull to build one in. Drag to move it, shift-drag to tilt it. Screws in the feet move out of its way. It can have feet of its own.</p>
-    <table id="parts" hidden><thead><tr><th></th><th>Part</th><th colspan="2" title="From the skull normal">Tilt°</th><th title="Turns the angled holes">Turn°</th><th title="From the bone to the flat top, at the centre, along the part's axis">Height at centre</th><th></th></tr></thead><tbody></tbody></table>
-    <div id="partFeet"></div>
-  </section>
-  <section>
-    <h2>Keep-outs</h2>
-    <p class="note">Click the skull to mark a place to avoid. Drag a marking to move it.</p>
-    <table id="keepouts" hidden><thead><tr><th></th><th>Shape</th><th title="Radius of a circle, side of a square">Radius / side</th><th>Turn°</th><th></th></tr></thead><tbody></tbody></table>
-    <div class="row"><label for="margin">Extra margin around all, mm</label><input id="margin" type="number" min="0" step="0.5" value="0"></div>
-  </section>
-  <section>
-    <h2>Post direction</h2>
-    <label class="check"><input type="checkbox" id="lock"> Keep direction while moving</label>
-    <div class="row"><label for="tiltA">Tilt from skull normal°</label><input id="tiltA" type="number" step="1"><input id="tiltB" type="number" step="1" aria-label="Second tilt angle"><button id="noTilt">Reset</button></div>
-    <div class="row"><label for="postTurn" title="Turns the post about its own axis. 0: flat front away from the 90° direction">Turn post°</label><input id="postTurn" type="number" step="5" value="0"></div>
-  </section>
-  <section>
-    <h2>Checks</h2>
-    <ul id="warnings"></ul>
-    <table id="report"><thead><tr><th>Foot</th><th>Max gap</th><th>Bone at screws, mm</th><th>Driver clearance</th></tr></thead><tbody></tbody></table>
-  </section>
-  <details><summary>Dimensions</summary><p class="note">Screw holes start at the size for Synthes 2.7 mm cortex screws.</p><div id="params"></div></details>
-  <section>
-    <h2>Save and export</h2>
-    <div class="row"><input id="name" value="headpost" aria-label="Design name"></div>
-    <div class="row"><button id="save">Save design + STL</button><button id="load">Load design…</button></div>
-    <input type="file" id="loadFile" accept=".json" hidden>
-    <button id="export" class="primary">Export STEP</button>
-    <div id="result"></div>
-  </section>
+  <div id="sections"></div>
 </aside>
 <script type="module" src="app.js"></script>
 </body>

@@ -102,7 +102,7 @@
  "expected": {
   "feet": [
    {
-    "label": "foot 1",
+    "label": "headpost 1 strap 1",
     "end": [
      18.2971,
      19.5464,
@@ -188,7 +188,7 @@
     ]
    },
    {
-    "label": "foot 2",
+    "label": "headpost 1 strap 2",
     "end": [
      -22.144,
      27.7292,
@@ -301,7 +301,7 @@
     ]
    },
    {
-    "label": "foot 3",
+    "label": "headpost 1 strap 3",
     "end": [
      0.0006,
      -29.8609,
@@ -362,7 +362,7 @@
     ]
    },
    {
-    "label": "chamber 1 foot 1",
+    "label": "chamber 1 strap 1",
     "end": [
      -16.4989,
      31.8032,
@@ -416,7 +416,7 @@
     ]
    },
    {
-    "label": "chamber 1 foot 2",
+    "label": "chamber 1 strap 2",
     "end": [
      -31.386,
      1.7002,
@@ -484,7 +484,7 @@
   ],
   "components": [
    {
-    "label": "the post",
+    "label": "headpost 1",
     "base": [
      0,
      -14.0169,
@@ -529,9 +529,9 @@
   "pieces": 1,
   "warnings": [],
   "notes": [
-   "foot 1: moved hole 2 by +22.4 mm to clear pedestal base 1",
-   "foot 2: moved hole 2 by +27.8, 3 by +27.6 mm to clear chamber 1",
-   "chamber 1 foot 1: moved hole 1 by +6.5 mm to clear other screws"
+   "headpost 1 strap 1: moved hole 2 by +22.4 mm to clear pedestal base 1",
+   "headpost 1 strap 2: moved hole 2 by +27.8, 3 by +27.6 mm to clear chamber 1",
+   "chamber 1 strap 1: moved hole 1 by +6.5 mm to clear other screws"
   ]
  },
  "stl": {

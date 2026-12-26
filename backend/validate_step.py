@@ -65,7 +65,7 @@ def main(design, step):
 
     holes = [h for f in d['feet'] for h in f['holes']]
     wrong = misplaced_material(s, d, skip_holes=True)
-    check('material', wrong == 0, f'{wrong} misplaced; every foot present, nothing between them or beside the hub')
+    check('material', wrong == 0, f'{wrong} misplaced; every strap present, nothing between them or beside a headpost')
     if parts:
         g = d['patch']
         under = fit_surface(np.array(g['bottom'], float).reshape(g['nu'], g['nv'], 3), g['spacing'])[0]
@@ -99,7 +99,7 @@ def main(design, step):
     check('countersink depth', all((lo > want - 0.02 or rise > 0.3) and (hi < want + 0.02 or drop > 0.3) for lo, hi, drop, rise in ed),
           f'{min(e[0] for e in ed):.3f}..{max(e[1] for e in ed):.3f} at r 2.4, expected {want:.3f}' if ed else 'no screws')
     if under_post:
-        print(f'WARNING {len(under_post)} screw(s) partly covered by the hub or post, which lean over them')
+        print(f'WARNING {len(under_post)} screw(s) partly covered by a headpost that leans over them')
 
     # thickness: along the local normal, at grid nodes well inside a foot and away from screws
     B, U = (np.array(d['patch'][k]) for k in ('bottom', 'top'))
@@ -118,10 +118,10 @@ def main(design, step):
     pick = np.random.default_rng(0).permutation(np.where(inside)[0])[:100]
     th = [x[-1] - x[0] for i in pick for x in [crossings(s, B[i], U[i] - B[i], -1, 3)] if len(x) > 1]
     if len(pick):
-        check('foot thickness', len(th) == len(pick) and max(abs(np.array(th) - P['footThickness'])) < 0.03,
+        check('strap thickness', len(th) == len(pick) and max(abs(np.array(th) - P['footThickness'])) < 0.03,
               f'{min(th):.3f}..{max(th):.3f} at {len(th)} points, expected {P["footThickness"]}')
     elif holes:
-        print('WARNING foot thickness not measured: every foot is short or covered')
+        print('WARNING strap thickness not measured: every strap is short or covered')
 
     def in_tool(p, h):
         q, n = p - np.array(h['point']), np.array(h['normal'])
@@ -143,7 +143,7 @@ def main(design, step):
                     continue                  # that screw's countersink nicks the edge of the post here
                 a, b = (crossings(q, p, A, 0.05, P['postHeight'] + 1) for q in (s, head))
                 off, n = off + (len(a) != len(b) or any(abs(i - j) > 0.01 for i, j in zip(a, b))), n + 1
-        name = 'headpost' if len(heads) == 1 else k['label']
+        name = k['label']
         check(name, cut or (off == 0 and n > 0), f'{off} of {n} test lines differ from the headpost')
         tall = ends[-1] - ends[0] if ends else 0
         check(f'{name} height', cut or abs(tall - k['height'] - AXIS_HEIGHT) < 0.02, f'{tall:.3f}')

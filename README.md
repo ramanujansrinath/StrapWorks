@@ -1,14 +1,14 @@
 # StrapWorks
 
-Design a titanium headpost that conforms to a skull, from a CT scan (STL). Runs locally in the browser. Exports STEP for machining and STL for 3D printing.
+Design titanium headposts, recording chambers and pedestal bases that conform to a skull, from a CT scan (STL). Runs locally in the browser. Exports STEP for machining and STL for 3D printing.
 
 ## Work in progress
 
 A modular version is in development:
 
 - Swap the post for your own
-- Add several posts, for example for a 3-point head holding system
-- Add straps one by one
+- Add free-standing straps one by one
+- Draw wires on the skull
 - Import other custom hardware (STEP files only)
 
 Place posts, chambers, pedestal holders and custom hardware, then connect them with straps into one customized mount.
@@ -29,20 +29,18 @@ npm install
 npm start
 ```
 
-Opens http://localhost:8765. Load your skull with **Open STL…**, or put it in `reference/` to have it listed. Files are saved to `output/`.
+Opens http://localhost:8765. Load your skull with the folder button on the left, or put it in `reference/` to have it listed. Files are saved to `output/`.
 
 ## What you can customize
 
-- **Post:** position, tilt, turn
-- **Feet:** number, angle, screw holes per foot, gap before the first hole, between holes and before the last
-- **Chambers and pedestal bases:** number, position, tilt, turn, feet of their own
-- **Keep-outs:** circles and squares, size, turn, margin
-- **Hub:** diameter, height, fillet
-- **Foot:** thickness, width
+- **Headposts, chambers and pedestal bases:** number, position, tilt, turn, straps of their own
+- **Straps:** number, angle, screw holes per strap, gap before the first hole, between holes and before the last, thickness, width
+- **Craniotomies and arrays:** circles and squares marked on the skull, size, turn; only marks, nothing is checked against them
+- **Headpost base:** diameter, height, fillet
 - **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter. Defaults suit Synthes 2.7 mm cortex screws
 - **Fit:** clearance to bone, minimum bone thickness, how tight a valley to span
 
-The post shape is fixed; it is defined in `backend/post.py`.
+The headpost's shape is fixed; it is defined in `backend/post.py`.
 
 ## License
 

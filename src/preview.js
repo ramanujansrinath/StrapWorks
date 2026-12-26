@@ -6,7 +6,7 @@ import { add, sub, mul, mad, dot, cross, unit, reject } from './vec.js';
 /** Closed mesh of one foot: { positions, index } in world coordinates. */
 export function footMesh(design, k, { step = 0.8, across = 10, round = 8 } = {}) {
   const P = design.params, S = design.surface, f = design.feet[k];
-  const T = P.footThickness, w = P.footWidth / 2, c = design.pose.centre;
+  const T = P.footThickness, w = P.footWidth / 2, c = f.origin;
   const n = f.endAxis, s = f.side, e = f.endCentre;
   let X = cross(s, n);
   if (dot(X, f.dir) < 0) X = mul(X, -1);
@@ -81,13 +81,12 @@ function addBottom(pos, index, at, r0, r1, segments) {
   }
 }
 
-/** Hub side wall, its lower rim following the skull, plus the top disc and the bottom. */
-export function hubMesh(design, segments = 72) {
-  const { params: P, pose, surface: S } = design, A = pose.axis, c = pose.centre;
-  const u = unit(reject(pose.xref, A)), v = cross(A, u), r = P.hubDiameter / 2, pos = [], index = [];
+/** Base of a headpost (component k): side wall, its lower rim following the skull, plus the top disc and the bottom. */
+export function hubMesh(design, k, segments = 72) {
+  const { base: c, axis: A, xref: u, radius: r, height } = design.components[k], S = design.surface, v = cross(A, u), pos = [], index = [];
   for (let i = 0; i <= segments; i++) {
     const a = 2 * Math.PI * i / segments, d = add(mul(u, r * Math.cos(a)), mul(v, r * Math.sin(a)));
-    const low = S.hitLine(add(c, d), A), high = add(mad(c, A, P.hubHeight), d);
+    const low = S.hitLine(add(c, d), A), high = add(mad(c, A, height), d);
     pos.push(...low, ...high, ...high);
     if (i < segments) {
       const k = 3 * i;
@@ -95,7 +94,7 @@ export function hubMesh(design, segments = 72) {
     }
   }
   const o = pos.length / 3;
-  pos.push(...mad(c, A, P.hubHeight));
+  pos.push(...mad(c, A, height));
   for (let i = 0; i < segments; i++) index.push(o, 3 * i + 2, 3 * i + 5);
   addBottom(pos, index, (a, q) => S.hitLine(add(c, add(mul(u, q * Math.cos(a)), mul(v, q * Math.sin(a)))), A), 0, r, segments);
   return { positions: new Float32Array(pos), index: new Uint32Array(index) };
@@ -120,6 +119,9 @@ export function partMesh(design, k, segments = 96) {
   addBottom(pos, index, (a, r) => foot(at(a, r, 0)), c.bore, c.radius, segments);
   return { positions: new Float32Array(pos), index: new Uint32Array(index) };
 }
+
+/** The visible body of component k. The headpost's own shape is not in it: that one is fixed, see post-mesh.json. */
+export const bodyMesh = (design, k, coarse = false) => (design.components[k].type === 'post' ? hubMesh(design, k, coarse ? 48 : 72) : partMesh(design, k, coarse ? 48 : 96));
 
 /** Drops the triangles of a mesh that lie in a chamber's opening, where nothing is built. */
 export function withoutOpenings(mesh, parts) {

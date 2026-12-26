@@ -104,7 +104,7 @@
  "expected": {
   "feet": [
    {
-    "label": "chamber 1 foot 1",
+    "label": "chamber 1 strap 1",
     "end": [
      -12.7805,
      25.8789,
@@ -170,7 +170,7 @@
     ]
    },
    {
-    "label": "chamber 1 foot 2",
+    "label": "chamber 1 strap 2",
     "end": [
      -27.3642,
      -2.1153,
@@ -219,7 +219,7 @@
     ]
    },
    {
-    "label": "pedestal base 1 foot 1",
+    "label": "pedestal base 1 strap 1",
     "end": [
      -34.2531,
      2.5627,
@@ -325,7 +325,7 @@
     ]
    },
    {
-    "label": "pedestal base 1 foot 2",
+    "label": "pedestal base 1 strap 2",
     "end": [
      25.851,
      20.9065,
@@ -391,7 +391,7 @@
     ]
    },
    {
-    "label": "pedestal base 2 foot 1",
+    "label": "pedestal base 2 strap 1",
     "end": [
      23.2577,
      -29.3979,
@@ -457,7 +457,7 @@
     ]
    },
    {
-    "label": "pedestal base 2 foot 2",
+    "label": "pedestal base 2 strap 2",
     "end": [
      -13.0457,
      -31.3897,
@@ -570,8 +570,8 @@
   "pieces": 2,
   "warnings": [],
   "notes": [
-   "pedestal base 2: separate from chamber 1, held by its own feet",
-   "pedestal base 1 foot 1: moved hole 1 by +34.1, 2 by +34.0 mm to clear chamber 1 and other screws"
+   "pedestal base 2: separate from chamber 1, held by its own straps",
+   "pedestal base 1 strap 1: moved hole 1 by +34.1, 2 by +34.0 mm to clear chamber 1 and other screws"
   ]
  },
  "stl": {

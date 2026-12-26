@@ -83,7 +83,7 @@
  "expected": {
   "feet": [
    {
-    "label": "foot 1",
+    "label": "headpost 1 strap 1",
     "end": [
      20.1823,
      -16.6665,
@@ -144,7 +144,7 @@
     ]
    },
    {
-    "label": "foot 2",
+    "label": "headpost 1 strap 2",
     "end": [
      -4.58,
      -31.3961,
@@ -205,7 +205,7 @@
     ]
    },
    {
-    "label": "chamber 1 foot 1",
+    "label": "chamber 1 strap 1",
     "end": [
      10.5142,
      21.6817,
@@ -254,7 +254,7 @@
     ]
    },
    {
-    "label": "chamber 1 foot 2",
+    "label": "chamber 1 strap 2",
     "end": [
      -16.0374,
      37.3741,
@@ -320,7 +320,7 @@
     ]
    },
    {
-    "label": "chamber 1 foot 3",
+    "label": "chamber 1 strap 3",
     "end": [
      -13.7715,
      7.3948,
@@ -371,7 +371,7 @@
   ],
   "components": [
    {
-    "label": "the post",
+    "label": "headpost 1",
     "base": [
      4.0173,
      -18.0455,
@@ -402,7 +402,7 @@
   "pieces": 2,
   "warnings": [],
   "notes": [
-   "chamber 1: separate from the headpost, held by its own feet"
+   "chamber 1: separate from headpost 1, held by its own straps"
   ]
  },
  "stl": {

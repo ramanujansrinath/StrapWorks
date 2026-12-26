@@ -1,0 +1,170 @@
+// The 3D view: skull, markings and the fitted design. Knows nothing about the mouse or the panels.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { about, severe } from '../src/checks.js';
+import { markFrame, halfSize } from '../src/marks.js';
+import postMesh from '../src/post-mesh.json';
+import { mad, dot, cross, unit } from '../src/vec.js';
+import { $, deg, marks, state, view } from './state.js';
+
+// ---------- scene ----------
+THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+export const renderer = new THREE.WebGLRenderer({ canvas: $('canvas'), antialias: true });
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#eef1f4');
+export const camera = new THREE.PerspectiveCamera(30, 1, 1, 3000);
+export const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = false;
+scene.add(new THREE.HemisphereLight('#ffffff', '#9a9a92', 1.6));
+const sun = new THREE.DirectionalLight('#ffffff', 2.0); scene.add(sun);
+let dirty = true;
+export const redraw = () => { dirty = true; };
+controls.addEventListener('change', redraw);
+
+export const boneMat = new THREE.MeshStandardMaterial({ color: '#e6dcc3', roughness: 0.85, side: THREE.DoubleSide });
+let boneMesh = null;
+export function setBone(geometry) {
+  if (boneMesh) { scene.remove(boneMesh); boneMesh.geometry.dispose(); }
+  geometry.computeVertexNormals(); boneMesh = new THREE.Mesh(geometry, boneMat); boneMesh.visible = view.skull; scene.add(boneMesh);
+}
+export function showBone(shown, clear) {
+  view.skull = shown; view.clear = clear; if (boneMesh) boneMesh.visible = shown;
+  boneMat.transparent = clear; boneMat.opacity = clear ? 0.35 : 1; boneMat.depthWrite = !clear; boneMat.needsUpdate = true; paint(); redraw();
+}
+
+// Craniotomies and arrays are painted onto the skull in its shader, so they follow the bone exactly.
+export const MAX_MARKS = 24;
+const vecs = (T) => ({ value: Array.from({ length: MAX_MARKS }, () => new T()) });
+const markUniforms = { kP: vecs(THREE.Vector4), kN: vecs(THREE.Vector3), kU: vecs(THREE.Vector3), kS: vecs(THREE.Vector2), kCount: { value: 0 } };
+boneMat.onBeforeCompile = (s) => {
+  Object.assign(s.uniforms, markUniforms);
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+    varying vec3 vW; uniform vec4 kP[${MAX_MARKS}]; uniform vec3 kN[${MAX_MARKS}]; uniform vec3 kU[${MAX_MARKS}]; uniform vec2 kS[${MAX_MARKS}];
+    uniform int kCount;`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+    for (int i = 0; i < ${MAX_MARKS}; i++) { if (i >= kCount) break;
+      vec3 d = vW - kP[i].xyz; float r = kP[i].w; if (abs(dot(d, kN[i])) > r + 8.0) continue;
+      vec2 q = vec2(dot(d, kU[i]), dot(d, cross(kN[i], kU[i])));
+      float e = (mod(kS[i].x, 2.0) < 0.5 ? length(q) : max(abs(q.x), abs(q.y))) - r;          // <0 inside
+      vec3 c = kS[i].x > 1.5 ? vec3(0.0, 0.36, 0.33) : vec3(0.22, 0.12, 0.62);
+      float w = kS[i].y > 0.5 ? 0.7 : 0.35, on = e < -w ? 0.4 : e < 0.0 ? 1.0 : 0.0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, c, on); if (on > 0.0) diffuseColor.a = max(diffuseColor.a, 0.75); }`);
+};
+export function paintMarks() {
+  const all = marks();
+  all.forEach((k, i) => {
+    const { n, u } = markFrame(k), lit = k === view.selected || k === view.hot;
+    markUniforms.kP.value[i].set(...k.point, halfSize(k)); markUniforms.kN.value[i].set(...n); markUniforms.kU.value[i].set(...u);
+    markUniforms.kS.value[i].set((k.shape === 'circle' ? 0 : 1) + (i < state.craniotomies.length ? 0 : 2), lit ? 1 : 0);
+  });
+  markUniforms.kCount.value = all.length; redraw();
+}
+
+// Holes and chamber openings are cut in the shader: skip pixels inside a drill, countersink or opening.
+export const MAX_CHAMBERS = 8;
+const MAX_HOLES = 160, MAX_PARTS = MAX_CHAMBERS;
+const holeUniforms = {
+  holeP: { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4()) },             // w: where it starts
+  holeS: { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4()) },             // radius, cone start, cone slope, end
+  boreP: { value: Array.from({ length: MAX_PARTS }, () => new THREE.Vector4()) },             // w: radius
+  boreN: { value: Array.from({ length: MAX_PARTS }, () => new THREE.Vector3(0, 0, 1)) },
+  holeN: { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector3(0, 0, 1)) },
+  holeCount: { value: 0 }, boreCount: { value: 0 },
+};
+function metal(color) {
+  const m = new THREE.MeshStandardMaterial({ color, metalness: 0.25, roughness: 0.45, side: THREE.DoubleSide });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, holeUniforms);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vW; uniform vec4 holeP[${MAX_HOLES}]; uniform vec3 holeN[${MAX_HOLES}]; uniform vec4 holeS[${MAX_HOLES}]; uniform int holeCount;
+      uniform vec4 boreP[${MAX_PARTS}]; uniform vec3 boreN[${MAX_PARTS}]; uniform int boreCount;`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      for (int i = 0; i < ${MAX_HOLES}; i++) { if (i >= holeCount) break;
+        vec3 d = vW - holeP[i].xyz; float h = dot(d, holeN[i]); float r = length(d - h * holeN[i]);
+        if (h > holeP[i].w && h < holeS[i].w && r < holeS[i].x + max(0.0, h - holeS[i].y) * holeS[i].z) discard; }
+      for (int i = 0; i < ${MAX_PARTS}; i++) { if (i >= boreCount) break;
+        vec3 d = vW - boreP[i].xyz; float h = dot(d, boreN[i]);
+        if (h > -18.0 && h < 16.0 && length(d - h * boreN[i]) < boreP[i].w) discard; }`);
+  };
+  return m;
+}
+// Where straps cross, their surfaces coincide: draw those of later components a little in front, so they do not flicker.
+const LAYERS = 4, layered = (color) => Array.from({ length: LAYERS }, (_, i) => Object.assign(metal(color), i ? { polygonOffset: true, polygonOffsetFactor: -i, polygonOffsetUnits: -4 * i } : {}));
+const PLAIN = layered('#8fa6c0'), WARN = layered('#e0a35c'), BAD = layered('#d9695f'), HOT = layered('#5f93d6');
+const holeMat = new THREE.MeshStandardMaterial({ color: '#6f859d', metalness: 0.2, roughness: 0.6, side: THREE.DoubleSide });
+export const part = new THREE.Group(); scene.add(part);
+
+let drawn = null;
+/** Shows a fitted design: the worker's preview message. */
+export function draw(m) {
+  drawn = m;
+  part.traverse((o) => o.geometry?.dispose()); part.clear();
+  const p = m.params, Z = new THREE.Vector3(0, 0, 1);
+  const mesh = (b, tag) => { b.computeVertexNormals(); const o = new THREE.Mesh(b, PLAIN[0]); Object.assign(o.userData, tag); part.add(o); };
+  const buffer = (g) => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(g.positions, 3)); return b.setIndex(new THREE.BufferAttribute(g.index, 1)); };
+  m.straps.forEach((g, i) => mesh(buffer(g), { kind: 'strap', leg: i, comp: m.feet[i].part }));
+  m.bodies.forEach((g, i) => mesh(buffer(g), { kind: 'body', comp: i }));
+  m.components.forEach((c, i) => {
+    if (c.type !== 'post') return;
+    const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(postMesh.positions, 3)); b.setIndex(postMesh.index);
+    // The shader works in skull coordinates, so the points themselves are moved. Turn 0: flat front away from 90 degrees.
+    b.applyMatrix4(new THREE.Matrix4().makeBasis(...[c.xref, cross(c.axis, c.xref), c.axis].map((v) => new THREE.Vector3(...v))).setPosition(...mad(c.base, c.axis, c.height)));
+    mesh(b, { kind: 'body', comp: i });
+  });
+
+  const r = p.holeDiameter / 2, R = p.csinkDiameter / 2, k = Math.tan(p.csinkAngle / 2 / deg), z0 = p.footThickness - (R - r) / k;
+  const lathe = new THREE.LatheGeometry([[r, 0], [r, z0], [R, p.footThickness]].map(([x, y]) => new THREE.Vector2(x, y)), 40).rotateX(Math.PI / 2);
+  const holes = m.feet.flatMap((f) => f.holes);
+  for (const h of holes) {
+    const o = new THREE.Mesh(lathe, holeMat);
+    o.quaternion.setFromUnitVectors(Z, new THREE.Vector3(...h.normal)); o.position.set(...h.point); part.add(o);
+  }
+  const cuts = holes.map((h) => [h.point, h.normal, -1.5, r, z0, k, p.footThickness + 0.8]);
+  for (const c of m.components) for (const q of c.screwAxes) {      // angled holes of a pedestal base
+    const s = c.screws.diameter / 2, long = c.height / dot(q.dir, c.axis);
+    cuts.push([q.point, q.dir, -c.drop - 5, s, 1e6, 0, long + 1]);
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(s, s, long + c.drop - 0.25, 20, 1, true).rotateX(Math.PI / 2), holeMat);
+    o.quaternion.setFromUnitVectors(Z, new THREE.Vector3(...q.dir)); o.position.set(...mad(q.point, q.dir, (long - c.drop - 0.25) / 2)); part.add(o);
+  }
+  holeUniforms.holeCount.value = Math.min(MAX_HOLES, cuts.length);
+  cuts.slice(0, MAX_HOLES).forEach(([q, n, from, ...size], i) => { holeUniforms.holeP.value[i].set(...q, from); holeUniforms.holeN.value[i].set(...n); holeUniforms.holeS.value[i].set(...size); });
+  const open = m.components.filter((c) => c.bore);
+  holeUniforms.boreCount.value = open.length;
+  open.forEach((c, i) => { holeUniforms.boreP.value[i].set(...c.base, c.bore - 0.03); holeUniforms.boreN.value[i].set(...c.axis); });
+  part.updateMatrixWorld(true);        // so it can be grabbed before the next frame is drawn
+  paint(); redraw();
+}
+/** Colours by warning and by what the pointer is on; plain while the skull is hidden. */
+export function paint() {
+  if (!drawn) return;
+  for (const o of part.children) {
+    const { kind, leg, comp } = o.userData, c = drawn.components[comp];
+    if (!kind) continue;
+    const label = kind === 'strap' ? drawn.feet[leg].label : c.label;
+    const w = drawn.warnings.filter((t) => (kind === 'strap' ? about(label, t) : t.startsWith(`${label}:`)));
+    const hot = (view.hot && view.hot === state.components[comp]) || (kind === 'strap' && view.hotLeg === leg);
+    o.material = (hot ? HOT : !view.skull ? PLAIN : w.some(severe) ? BAD : w.length ? WARN : PLAIN)[comp % LAYERS];
+  }
+  redraw();
+}
+
+export function resize() {
+  const { clientWidth: w, clientHeight: h } = $('view');
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); redraw();
+}
+new ResizeObserver(resize).observe($('view'));
+(function loop() {
+  requestAnimationFrame(loop);
+  if (!dirty) return;
+  dirty = false;
+  sun.position.copy(camera.position).add(new THREE.Vector3(40, -30, 90)); sun.target.position.copy(controls.target); sun.target.updateMatrixWorld();
+  renderer.render(scene, camera);
+})();
+
+export function look(dir, dist, target) {
+  controls.target.set(...target); camera.position.set(...mad(target, unit(dir), dist)); controls.update(); camera.updateMatrixWorld(); redraw();
+}

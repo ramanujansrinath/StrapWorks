@@ -63,7 +63,7 @@
  "expected": {
   "feet": [
    {
-    "label": "foot 1",
+    "label": "headpost 1 strap 1",
     "end": [
      21.6988,
      16.6244,
@@ -146,7 +146,7 @@
     ]
    },
    {
-    "label": "foot 2",
+    "label": "headpost 1 strap 2",
     "end": [
      22.7381,
      -11.489,
@@ -190,7 +190,7 @@
     ]
    },
    {
-    "label": "foot 3",
+    "label": "headpost 1 strap 3",
     "end": [
      9.884,
      -27.9686,
@@ -256,7 +256,7 @@
     ]
    },
    {
-    "label": "foot 4",
+    "label": "headpost 1 strap 4",
     "end": [
      -15.8145,
      -3.1358,
@@ -358,7 +358,7 @@
   ],
   "components": [
    {
-    "label": "the post",
+    "label": "headpost 1",
     "base": [
      13.0288,
      -8.0076,

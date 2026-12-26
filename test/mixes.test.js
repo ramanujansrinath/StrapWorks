@@ -38,9 +38,9 @@ test('no post: a chamber and a pedestal base with feet', () => {
 test('three posts, each on its own feet', () => {
   const d = go([at('post', 0, 26, legs(20, 160)), at('post', -20, -10, legs(130, 230)), at('post', 20, -10, legs(-50, 50))]);
   sound(d, 'three posts');
-  assert.deepEqual(d.components.map((c) => c.label), ['post 1', 'post 2', 'post 3']);
+  assert.deepEqual(d.components.map((c) => c.label), ['headpost 1', 'headpost 2', 'headpost 3']);
   assert.equal(d.feet.length, 6);
-  assert.equal(d.feet[2].label, 'post 2 foot 1');
+  assert.equal(d.feet[2].label, 'headpost 2 strap 1');
 });
 
 test('a component without feet or neighbours: fitted, and reported as not held', () => {

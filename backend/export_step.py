@@ -110,7 +110,7 @@ def stadium(foot, centre, half_width, back):
     prism = cq.Solid.extrudeLinear(wire, [], V(H * n))
     D = np.array(foot['dir'], float)
     keep = cq.Workplane(cq.Plane(V(centre - back * D), V(s), V(D))).rect(4 * H, 8 * H).extrude(8 * H).val()
-    return one_solid(prism.intersect(keep), 'foot outline')
+    return one_solid(prism.intersect(keep), 'strap outline')
 
 
 def hole_tool(h, P, turn=0.0):
@@ -265,7 +265,7 @@ def post_piece(d, c, sheet, bottom, post, post_step, merge):
         body = merge(one_solid(body, 'hub + feet'))
         wrong = misplaced_material(body, alone)
         if wrong:
-            raise RuntimeError(f'hub + feet: {wrong} material test lines are wrong')
+            raise RuntimeError(f'hub + straps: {wrong} material test lines are wrong')
         return body, r
 
     # Booleans can fail, or silently drop a foot, when edges line up badly. Moving the hub's
@@ -352,7 +352,7 @@ def add_parts(body, d, bottom, g, merge):
             out = solids[0] if len(solids) == 1 else cq.Compound.makeCompound(solids)
             wrong = misplaced_material(out, d, skip_holes=True) , misplaced_parts(out, d, face)
             if any(wrong):
-                raise RuntimeError(f'material test lines wrong: {wrong[0]} in the feet, {wrong[1]} in the parts')
+                raise RuntimeError(f'material test lines wrong: {wrong[0]} in the straps, {wrong[1]} in the chambers and pedestal bases')
             if scraps:
                 print(f'WARNING dropped {len(scraps)} loose sliver(s) of wall, {sum(scraps):.1f} mm3, left where chambers overlap')
             return out

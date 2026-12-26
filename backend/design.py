@@ -7,13 +7,13 @@ import numpy as np
 
 
 def upgrade(d):
-    """Version 1 kept the one headpost in `pose`. The app still sends that; so do older files in output/."""
+    """Version 1 kept the one headpost in `pose`. Older files in output/ still have that."""
     if d.get('version', 1) != 1:
         return d
     P, q = d['params'], d['pose']
     A, X, t = np.array(q['axis'], float), np.array(q['xref'], float), math.radians(q.get('postTurn', 0))
     r = P['hubDiameter'] / 2
-    post = {'type': 'post', 'label': 'the post', 'base': q['centre'], 'axis': q['axis'], 'turn': q.get('postTurn', 0),
+    post = {'type': 'post', 'label': 'headpost 1', 'base': q['centre'], 'axis': q['axis'], 'turn': q.get('postTurn', 0),
             'xref': (math.cos(t) * X + math.sin(t) * np.cross(A, X)).tolist(), 'radius': r, 'bore': 0, 'height': P['hubHeight'],
             'wall': [[r, P['hubHeight']]], 'screwAxes': [], 'attached': True, 'fit': d.get('hubFit') or {'penetration': 0, 'bridgedFraction': 0}}
     rest = d.get('components', [])

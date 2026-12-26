@@ -39,7 +39,7 @@ export const DEFAULTS = {
 export function holeArcs(foot, P, r0 = P.hubDiameter / 2) {
   const inter = foot.interHoleGap ?? P.interHoleGap;
   const last = foot.lastGap ?? foot.interHoleGap ?? P.lastGap ?? inter;
-  if (!(Number.isInteger(foot.holes) && foot.holes >= 1)) throw new Error('Each foot needs at least one hole');
+  if (!(Number.isInteger(foot.holes) && foot.holes >= 1)) throw new Error('Each strap needs at least one hole');
   const out = [r0 + (foot.firstGap ?? P.firstGap)];
   for (let i = 1; i < foot.holes; i++) out.push(out[i - 1] + (i === foot.holes - 1 ? last : inter));
   if (out.some((v, i) => !(v > (i ? out[i - 1] : 0)))) throw new Error('Hole gaps must be positive');
@@ -252,9 +252,10 @@ function inpaint(rho, known, n) {
   return val;
 }
 
+// A component's own "feet" are called straps in everything the user reads.
 /** Fixed sizes of a component. A post's own shape sits on a plain round base ("hub") that follows the skull. */
 const specOf = (type, P) => (type !== 'post' ? SPECS[type] : {
-  name: 'post', radius: P.hubDiameter / 2, bore: 0, height: P.hubHeight, wall: [[P.hubDiameter / 2, P.hubHeight]], screws: null,
+  name: 'headpost', radius: P.hubDiameter / 2, bore: 0, height: P.hubHeight, wall: [[P.hubDiameter / 2, P.hubHeight]], screws: null,
   // what a screwdriver has to get past: [top, radius], from the bottom up
   stack: [[P.hubHeight, P.hubDiameter / 2], [P.hubHeight + P.postBaseHeight, P.postDiameter / 2], [P.hubHeight + P.postHeight, P.postShaftDiameter / 2]],
 });
@@ -317,7 +318,7 @@ export function conform(cast, components, options = {}) {
       grow *= 1.3; continue;
     }
     if (!many || d.feet.every((f, i) => f.endArc <= d.sampled[i])) return d;
-    if (k > 5) throw new Error('a foot pushed aside by another component does not settle; move the component a little');
+    if (k > 5) throw new Error('a strap pushed aside by another component does not settle; move the component a little');
     need = d.feet.map((f, i) => Math.max(need[i], f.endArc + 1));
   }
 }
@@ -328,13 +329,13 @@ function conformOnce(cast, components, options, grow, need) {
     return { type: c.type, ...specOf(c.type, P), point: c.point, axis, turn: c.turn ?? 0, xref: add(mul(u, Math.cos(t)), mul(cross(axis, u), Math.sin(t))) };
   });
   const isPost = (c) => c.type === 'post', posts = parts.filter(isPost), others = parts.filter((c) => !isPost(c));
-  parts.forEach((c, k) => { c.label = isPost(c) && posts.length === 1 ? 'the post' : `${c.name} ${parts.slice(0, k + 1).filter((x) => x.type === c.type).length}`; });
+  parts.forEach((c, k) => { c.label = `${c.name} ${parts.slice(0, k + 1).filter((x) => x.type === c.type).length}`; });
 
   // Every foot, in the order of the components. o, axis: where it starts; r0: edge it starts from.
   const dirs = components.flatMap((c, part) => (c.feet ?? []).map((f, i) => {
     const { axis, radius: r0, label } = parts[part], x = angleZero(axis), t = f.angle * Math.PI / 180;
     const d = add(mul(x, Math.cos(t)), mul(cross(axis, x), Math.sin(t))), want = holeArcs(f, P, r0);
-    return { f, part, o: c.point, axis, r0, d, s: cross(axis, d), want, end: want[want.length - 1], label: `${label === 'the post' ? '' : `${label} `}foot ${i + 1}` };
+    return { f, part, o: c.point, axis, r0, d, s: cross(axis, d), want, end: want[want.length - 1], label: `${label} strap ${i + 1}` };
   }));
   const arcs = dirs.map((q) => q.want);
 
@@ -645,15 +646,15 @@ function conformOnce(cast, components, options, grow, need) {
   // Which piece the others are described against: the first post's, else the first component's.
   const first = Math.max(0, parts.findIndex(isPost)), joined = reachable(first);
   const pieces = new Set(parts.map((_, k) => Math.min(...reachable(k)))).size;
-  const main = parts[first].label === 'the post' ? 'the headpost' : parts[first].label;
+  const main = parts[first].label;
   parts.forEach((c, k) => {
     c.attached = joined.has(k);
     if (c.overhang) warnings.push(`${c.label}: cannot be built here, its wall runs past the edge of the skull; move or tilt it`);
     const group = reachable(k), held = outFeet.some((f) => group.has(f.part) && f.holes.length);
     if (!c.attached) {
-      held ? notes.push(`${c.label}: separate from ${main}, held by its own feet`)
-        : warnings.push(`${c.label}: not joined to ${main}; move it onto a foot, or give it feet of its own`);
-    } else if (!held) warnings.push(`${c.label}: no screws hold it; give it feet, or move it onto the foot of another component`);
+      held ? notes.push(`${c.label}: separate from ${main}, held by its own straps`)
+        : warnings.push(`${c.label}: not joined to ${main}; move it onto a strap, or give it straps of its own`);
+    } else if (!held) warnings.push(`${c.label}: no screws hold it; give it straps, or move it onto the strap of another component`);
     for (const t of postCut[k]) warnings.push(`${c.label}: its opening cuts into ${t}`);
     if (!isPost(c)) roomAbove(c, k);
     if (partCut.has(k)) warnings.push(`${c.label}: another chamber's opening cuts into it`);
@@ -689,13 +690,13 @@ function conformOnce(cast, components, options, grow, need) {
     if (!o.supported) warnings.push(`${id}: no bone under part of the screw`);
     if (o.supported && o.boneThickness !== null && o.boneThickness < P.minBone) warnings.push(`${id}: only ${o.boneThickness.toFixed(1)} mm of bone under the screw`);
     if (o.seatDrop > 0.3) warnings.push(`${id}: skull curves sharply here, countersink is ${o.seatDrop.toFixed(2)} mm short on one side`);
-    if (o.seatRise > 0.3) warnings.push(`${id}: skull rises beside the screw, foot stands ${o.seatRise.toFixed(2)} mm above the countersink rim`);
+    if (o.seatRise > 0.3) warnings.push(`${id}: skull rises beside the screw, strap stands ${o.seatRise.toFixed(2)} mm above the countersink rim`);
     if (o.gap > 1) warnings.push(`${id}: ${o.gap.toFixed(2)} mm gap under the screw`);
     if (o.partClearance !== null && o.partClearance < 0) warnings.push(`${id}: ${P.driverDiameter} mm driver hits a chamber or pedestal base by ${(-o.partClearance).toFixed(2)} mm`);
-    if (o.csinkClearance !== null && o.csinkClearance < 0) warnings.push(`${id}: countersink runs into the hub`);
+    if (o.csinkClearance !== null && o.csinkClearance < 0) warnings.push(`${id}: countersink runs into a headpost`);
     if (o.driverClearance !== null && o.driverClearance < 0)
       warnings.push(o.driverClearance < -P.driverDiameter / 2 ? `${id}: ${o.blockedByPost} leans over this screw, no straight driver can reach it`
-        : `${id}: ${P.driverDiameter} mm driver hits ${o.blockedByPost === 'the post' ? 'the hub/post' : o.blockedByPost} by ${(-o.driverClearance).toFixed(2)} mm`);
+        : `${id}: ${P.driverDiameter} mm driver hits ${o.blockedByPost} by ${(-o.driverClearance).toFixed(2)} mm`);
   }));
 
   outFeet.forEach((f, i) => {
@@ -706,7 +707,7 @@ function conformOnce(cast, components, options, grow, need) {
   // Where the skull turns up more tightly than the foot is thick, the top surface folds over.
   outFeet.forEach((f, k) => { f.minStretch = perFoot[k].stretch; });
   outFeet.forEach((f, i) => {
-    if (f.minStretch < 0.5) warnings.push(`${f.label}: skull turns up too sharply for this foot thickness; move or shorten it`);
+    if (f.minStretch < 0.5) warnings.push(`${f.label}: skull turns up too sharply for this strap thickness; move or shorten it`);
   });
   // Screws too close to each other, on one foot or on neighbouring feet
   const all = outFeet.flatMap((f, i) => f.holes.map((o, j) => ({ i, j, p: o.point })));

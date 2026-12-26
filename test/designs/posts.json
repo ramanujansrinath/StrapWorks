@@ -116,7 +116,7 @@
  "expected": {
   "feet": [
    {
-    "label": "post 1 foot 1",
+    "label": "headpost 1 strap 1",
     "end": [
      14.0969,
      5.9733,
@@ -187,7 +187,7 @@
     ]
    },
    {
-    "label": "post 1 foot 2",
+    "label": "headpost 1 strap 2",
     "end": [
      -20.2236,
      19.9527,
@@ -248,7 +248,7 @@
     ]
    },
    {
-    "label": "post 1 foot 3",
+    "label": "headpost 1 strap 3",
     "end": [
      -22.4439,
      -7.3124,
@@ -309,7 +309,7 @@
     ]
    },
    {
-    "label": "post 2 foot 1",
+    "label": "headpost 2 strap 1",
     "end": [
      -26.2742,
      8.0483,
@@ -400,7 +400,7 @@
     ]
    },
    {
-    "label": "post 2 foot 2",
+    "label": "headpost 2 strap 2",
     "end": [
      21.0152,
      22.573,
@@ -461,7 +461,7 @@
     ]
    },
    {
-    "label": "post 2 foot 3",
+    "label": "headpost 2 strap 3",
     "end": [
      18.9002,
      -0.7881,
@@ -500,7 +500,7 @@
     ]
    },
    {
-    "label": "post 3 foot 1",
+    "label": "headpost 3 strap 1",
     "end": [
      -0.0397,
      -38.5518,
@@ -561,7 +561,7 @@
     ]
    },
    {
-    "label": "post 3 foot 2",
+    "label": "headpost 3 strap 2",
     "end": [
      15.8952,
      -18.4059,
@@ -622,7 +622,7 @@
     ]
    },
    {
-    "label": "post 3 foot 3",
+    "label": "headpost 3 strap 3",
     "end": [
      -15.9466,
      -18.5649,
@@ -685,7 +685,7 @@
   ],
   "components": [
    {
-    "label": "post 1",
+    "label": "headpost 1",
     "base": [
      -13.0131,
      6.004,
@@ -699,7 +699,7 @@
     "attached": true
    },
    {
-    "label": "post 2",
+    "label": "headpost 2",
     "base": [
      14.0436,
      9.0174,
@@ -713,7 +713,7 @@
     "attached": true
    },
    {
-    "label": "post 3",
+    "label": "headpost 3",
     "base": [
      0.0055,
      -24.0219,
@@ -730,8 +730,8 @@
   "pieces": 2,
   "warnings": [],
   "notes": [
-   "post 3: separate from post 1, held by its own feet",
-   "post 2 foot 1: moved hole 1 by +25.8, 2 by +25.6 mm to clear post 1 and other screws"
+   "headpost 3: separate from headpost 1, held by its own straps",
+   "headpost 2 strap 1: moved hole 1 by +25.8, 2 by +25.6 mm to clear headpost 1 and other screws"
   ]
  },
  "stl": {

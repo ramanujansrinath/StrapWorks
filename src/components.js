@@ -24,6 +24,12 @@ export function tilted(normal, [a, b] = [0, 0]) {
   return unit(add(n, add(mul(u, t(a)), mul(v, t(b)))));
 }
 
+/** The two tilt angles that turn a skull normal into an axis: the inverse of tilted(), up to 60 degrees or so. */
+export function tiltOf(axis, normal) {
+  const n = unit(normal), u = unit(reject(Math.abs(n[0]) < 0.95 ? [1, 0, 0] : [0, 1, 0], n)), v = cross(n, u), c = Math.max(0.2, dot(axis, n));
+  return [dot(axis, u), dot(axis, v)].map((x) => Math.atan(x / c) * 180 / Math.PI);
+}
+
 /** Distance of p from the axis of a part, or Infinity on the far side of the head. */
 export function offAxis(c, p) {
   const d = sub(p, c.base ?? c.point), z = dot(d, c.axis);
