@@ -1,14 +1,15 @@
 // StrapWorks: fitting, mouse, toolbar and files. The 3D view is in scene.js, the component list in sidebar.js.
 import * as THREE from 'three';
 import { Skull, parseBinarySTL } from '../src/skull.js';
-import { DEFAULTS, holeArcs, localFrame } from '../src/conform.js';
+import { DEFAULTS, holeArcs, localFrame, strapArcs } from '../src/conform.js';
 import { SPECS, tilted, inBore } from '../src/components.js';
 import { facing, fitInputs, upgrade, VERSION } from '../src/design.js';
 import { halfSize, insideMark } from '../src/marks.js';
 import { findPlace, startPlace } from '../src/place.js';
 import { about, severe, tally } from '../src/checks.js';
+import { clearAngle, moved, stretch } from '../src/handle.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
-import { P, $, actions, capital, checks, deg, isMark, labelOf, legs, marks, state, view, wrap } from './state.js';
+import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, labelOf, legs, marks, state, view, wrap } from './state.js';
 import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, renderer, resize, setBone, showBone } from './scene.js';
 import { badges, closeMenu, forget, make, objectMenu, render, reveal, skullMenu, strapMenu, syncAll } from './sidebar.js';
 
@@ -23,7 +24,7 @@ function startWorker(positions) {
   worker.onerror = (e) => message(`Fitting stopped: ${e.message}`);
   worker.postMessage({ type: 'skull', positions, token: ++token }, [positions.buffer]);
 }
-const fits = () => !!shown && state.components.length > 0;
+const fits = () => !!shown && !empty();
 let oldest = 0;               // previews of an earlier, since emptied design are ignored
 function onWorker({ data: m }) {
   if (m.type === 'design') { designWait?.resolve(m.design); designWait = null; return; }
@@ -36,46 +37,48 @@ function onWorker({ data: m }) {
 }
 function send(p) { if (busy) { pending = p; return; } busy = true; worker.postMessage(p); }
 /** The design as it would be saved. */
-const saved = () => ({ app: 'strapworks', version: VERSION, skull: { name: skullInfo.name, scale: skullInfo.scale }, straps: [], ...state });
+const saved = () => ({ app: 'strapworks', version: VERSION, skull: { name: skullInfo.name, scale: skullInfo.scale }, ...state });
 /** Refit. While dragging use the coarse grid, then the full one once things settle. */
 function update(quick = false) {
   if (!skull) return;
   clearTimeout(settle);
-  if (!state.components.length) {
+  if (empty()) {
     oldest = seq + 1; pending = null; message(null);
-    shown = { params: P(), components: [], feet: [], straps: [], bodies: [], warnings: [], notes: [] }; draw(shown); setChecks([]); return;
+    shown = { params: P(), components: [], feet: [], straps: [], bodies: [], free: [], freeMeshes: [], warnings: [], notes: [] }; draw(shown); setChecks([]); return;
   }
   send({ type: 'preview', id: ++seq, quick, ...fitInputs(state) });
   if (quick) settle = setTimeout(() => update(false), 200);
 }
 function fullDesign() {
-  if (!state.components.length) return Promise.reject(new Error('there is nothing to build yet'));
+  if (empty()) return Promise.reject(new Error('there is nothing to build yet'));
   return new Promise((resolve, reject) => {
     designWait = { resolve, reject };
     worker.postMessage({ type: 'design', ...fitInputs(state) });
   });
 }
-/** The fitted form of a component, if the last fit had it. */
+/** The fitted form of a free strap, or of a component, if the last fit had it. */
+const fittedStrap = (q) => shown?.free[state.straps.indexOf(q)] ?? null;
 const fitted = (c) => { const q = shown?.components[state.components.indexOf(c)]; return q?.type === c.type ? q : null; };
 
 // ---------- adding, removing, selecting ----------
-const bodyOf = (o) => (o.shape ? halfSize(o) : o.type === 'post' ? P().hubDiameter / 2 : SPECS[o.type].radius);
+const bodyOf = (o) => (o.shape ? halfSize(o) : !o.type ? P().footWidth / 2 : o.type === 'post' ? P().hubDiameter / 2 : SPECS[o.type].radius);
 /** How far a component reaches along the skull, its straps included. */
-const reachOf = (o) => Math.max(bodyOf(o), ...(o.feet ?? []).map((f) => holeArcs(f, P(), bodyOf(o)).at(-1) + P().footWidth / 2));
+const reachOf = (o) => (!o.type && !o.shape ? strapArcs(o, P()).at(-1) + P().footWidth / 2 : Math.max(bodyOf(o), ...(o.feet ?? []).map((f) => holeArcs(f, P(), bodyOf(o)).at(-1) + P().footWidth / 2)));
+/** Distance of a point from a fitted strap, seen as a line from its component, or its other end, to its tip. */
+const offStrap = (f, p) => { const v = sub(f.endCentre, f.origin), t = Math.max(0, Math.min(1, dot(sub(p, f.origin), v) / (dot(v, v) || 1))); return len(sub(p, mad(f.origin, v, t))); };
+const fittedStraps = () => [...(shown?.feet ?? []), ...(shown?.free ?? [])];
 /** Gives a new thing the best free place near the middle of the view, on sound bone. False if there is none. */
 function settleIn(o) {
   const mark = !!o.shape, body = bodyOf(o), reach = reachOf(o), eye = camera.position.toArray(), s = new THREE.Vector3();
   camera.updateMatrixWorld(); ray.setFromCamera(ndc.set(0, 0), camera);
   const near = boneHit()?.point ?? controls.target.toArray();
-  const beside = (room) => (p) => state.components.every((c) => len(sub(c.point, p)) > room + bodyOf(c) + 3) && (shown?.feet ?? []).every((f) => {
-    const v = sub(f.endCentre, f.origin), t = Math.max(0, Math.min(1, dot(sub(p, f.origin), v) / dot(v, v)));      // a strap, seen as a line from its component to its tip
-    return len(sub(p, mad(f.origin, v, t))) > room + P().footWidth / 2 + 2;
-  });
+  const beside = (room) => (p) => state.components.every((c) => len(sub(c.point, p)) > room + bodyOf(c) + 3) && fittedStraps().every((f) => offStrap(f, p) > room + P().footWidth / 2 + 2);
   const offMarks = (p) => marks().every((k) => len(sub(k.point, p)) > body + halfSize(k) + 2);
   const inView = (p, n) => { s.set(...p).project(camera); return (!n || dot(n, unit(sub(eye, p))) > 0.1) && Math.abs(s.x) < 0.9 && Math.abs(s.y) < 0.9; };
   const f = findPlace(skull, near, { room: body, reach, wishes: mark ? [offMarks, inView, beside(body)] : [beside(body), inView, beside(reach), offMarks] });
   if (!f) { message('There is no free place left on the skull for this'); setTimeout(() => message(null), 2500); return false; }
   Object.assign(o, { point: f.point, normal: f.normal });
+  if (!o.shape && !o.type) o.angle = clearAngle(o, P(), (p) => Math.min(...state.components.map((c) => len(sub(c.point, p)) - bodyOf(c)), ...fittedStraps().map((q) => offStrap(q, p) - P().footWidth / 2)), o.angle);
   if (!inView(f.point, f.normal)) look(add(f.normal, [0, -0.001, 0]), 190, f.point);
   return true;
 }
@@ -83,15 +86,15 @@ function insert(o, list) { list.push(o); render(); select(o); isMark(o) ? paintM
 function addNew(key) {
   if (!skull) return;
   const mark = { craniotomies: { shape: 'circle', size: 5, angle: 0 }, arrays: { shape: 'square', size: 4, angle: 0 } }[key];
-  const o = mark ?? { type: key, tilt: [0, 0], turn: 0, feet: key === 'post' ? [90, -30, -150].map((angle) => ({ angle, holes: 2 })) : [], lock: false };
-  if (settleIn(o)) insert(o, mark ? state[key] : state.components);
+  const o = mark ?? (key === 'straps' ? { angle: 0, holes: 5 } : null) ?? { type: key, tilt: [0, 0], turn: 0, feet: key === 'post' ? [90, -30, -150].map((angle) => ({ angle, holes: 2 })) : [], lock: false };
+  if (settleIn(o)) insert(o, state[key] ?? state.components);
 }
 function duplicate(o) {
   const copy = structuredClone(o);
-  if (settleIn(copy)) insert(copy, [state.craniotomies, state.arrays].find((l) => l.includes(o)) ?? state.components);
+  if (settleIn(copy)) insert(copy, [state.straps, state.craniotomies, state.arrays].find((l) => l.includes(o)) ?? state.components);
 }
 function remove(o) {
-  const list = [state.components, state.craniotomies, state.arrays].find((l) => l.includes(o)), mark = isMark(o);
+  const list = [state.components, state.straps, state.craniotomies, state.arrays].find((l) => l.includes(o)), mark = isMark(o);
   list.splice(list.indexOf(o), 1); view.selected = view.hot = null; view.hotLeg = null; closeMenu();
   if (!mark) checks.warnings = checks.notes = [];       // their numbers no longer fit
   render(); mark ? paintMarks() : update();
@@ -113,20 +116,26 @@ const boneHit = () => {
   const o = ray.ray.origin.toArray(), d = ray.ray.direction.toArray(), t = skull?.cast(o, d);
   return t == null ? null : { t, point: mad(o, d, t) };
 };
-/** The part of the design under the pointer: { kind: 'strap' | 'body', leg, comp }. */
+/** The part of the design under the pointer: { kind: 'strap' | 'body' | 'free', leg, comp, free, point }. */
 function partHit() {
   const h = ray.intersectObjects(part.children, false).find((x) => x.object.userData.kind && !(shown && !shown.components[x.object.userData.comp]?.bore && inBore(shown.components, x.point.toArray())));
   if (!h) return null;
   const b = view.skull ? boneHit() : null, u = h.object.userData;
-  return (b && b.t < h.distance - 0.5 && !boneMat.transparent) || !state.components[u.comp] || (u.kind === 'strap' && !legs()[u.leg]) ? null : u;
+  return (b && b.t < h.distance - 0.5 && !boneMat.transparent) || !(u.kind === 'free' ? state.straps[u.free] : state.components[u.comp]) || (u.kind === 'strap' && !legs()[u.leg]) ? null : { ...u, point: h.point.toArray() };
 }
 function markAt(p) {
   if (!p || !view.skull) return null;
   return marks().reverse().find((k) => insideMark(k, p)) ?? null;
 }
-/** What the pointer is on: a component (and which strap), a marking, or null. */
+/** Which end of a free strap a point on it belongs to: 0, 1, or null for the middle, by which the strap is moved. */
+function endAt(f, p) {
+  const [a, b] = [f.startCentre, f.endCentre].map((q) => len(sub(p, q))), long = len(sub(f.endCentre, f.startCentre)) + P().footWidth;
+  return Math.min(a, b) < Math.min(6, long / 4) ? (a < b ? 0 : 1) : null;
+}
+/** What the pointer is on: a component (and which strap), a free strap (and which end), a marking, or null. */
 function target() {
   const h = partHit();
+  if (h?.kind === 'free') return { o: state.straps[h.free], leg: null, end: endAt(shown.free[h.free], h.point) };
   if (h) return { o: state.components[h.comp], leg: h.kind === 'strap' ? h.leg : null };
   const k = markAt(boneHit()?.point);
   return k ? { o: k, leg: null } : null;
@@ -167,6 +176,10 @@ el.addEventListener('pointerdown', (e) => {
   if (!t) return;                                                                      // an orbit, or a click on nothing
   e.stopImmediatePropagation(); el.setPointerCapture(e.pointerId); controls.enabled = false;
   if (t.leg !== null) { const { c, f } = legs()[t.leg]; drag = { mode: 'swing', o: c, f, from: pointerAngle(c), start: f.angle }; return; }
+  if (t.end != null) {
+    const f = fittedStrap(t.o), [x, y] = onScreen(f.ends[t.end]);        // that end is pulled, the other one stays
+    drag = { mode: 'end', o: t.o, dx: x - e.clientX, dy: y - e.clientY, fixed: f.ends[1 - t.end], toEnd: t.end === 1, least: Math.min(2, t.o.holes) }; return;
+  }
   const [x, y] = onScreen(t.o.point);                  // things can be grabbed well above the skull: move by the offset on screen
   drag = { mode: isMark(t.o) ? 'mark' : 'move', o: t.o, dx: x - e.clientX, dy: y - e.clientY };
 }, { capture: true });
@@ -174,7 +187,7 @@ el.addEventListener('pointermove', (e) => {
   if (!drag) {
     if (e.buttons) return;
     aim(e); const t = target(), leg = t?.leg ?? null, o = leg === null ? t?.o ?? null : null;
-    el.style.cursor = t ? 'grab' : '';
+    el.style.cursor = t ? (t.end != null ? 'crosshair' : 'grab') : '';
     if (leg !== view.hotLeg || o !== view.hot) { view.hotLeg = leg; view.hot = o; hover(); }
     return;
   }
@@ -190,6 +203,11 @@ el.addEventListener('pointermove', (e) => {
   aim({ clientX: e.clientX + drag.dx, clientY: e.clientY + drag.dy });
   const h = boneHit(); if (!h) return;
   if (drag.mode === 'mark') { c.point = h.point; c.normal = skullNormal(h.point, c.normal); paintMarks(); return; }
+  if (drag.mode === 'end') {
+    const r = stretch(skull.cast, c, drag.fixed, h.point, P(), drag); if (!r) return;
+    Object.assign(c, r); syncAll(); update(true); return;
+  }
+  if (isStrap(c)) { Object.assign(c, moved(c, h.point, skullNormal(h.point, c.normal))); syncAll(); update(true); return; }
   const axis = tilted(c.normal, c.tilt), normal = skullNormal(h.point, c.normal, frameSize(c.type));
   Object.assign(c, { point: h.point, normal }, c.lock ? facing(normal, axis) : {});
   syncAll(); update(true);
@@ -230,14 +248,14 @@ function openPanel(name) {
 document.querySelectorAll('#tools [data-panel]').forEach((b) => { b.onclick = () => { closeMenu(); openPanel(panel === b.dataset.panel ? null : b.dataset.panel); }; });
 document.querySelectorAll('.panel .fold').forEach((b) => { b.onclick = () => { document.querySelector(`#tools [data-panel="${panel}"]`).focus(); openPanel(null); }; });
 const VIEWS = { top: [0, -0.001, 1], front: [0, -1, 0.15], side: [1, 0, 0.15] };
-const middle = () => { const c = state.components; return view.selected?.point ?? (c.length ? mul(c.reduce((a, q) => add(a, q.point), [0, 0, 0]), 1 / c.length) : mul(add(skull.min, skull.max), 0.5)); };
+const middle = () => { const c = [...state.components, ...state.straps]; return view.selected?.point ?? (c.length ? mul(c.reduce((a, q) => add(a, q.point), [0, 0, 0]), 1 / c.length) : mul(add(skull.min, skull.max), 0.5)); };
 document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { if (skull) look(VIEWS[b.dataset.view], 190, middle()); }; });
 $('tool-checks').append(badges(() => tally(checks.warnings)));
 
 function setChecks(warnings, notes = []) {
   Object.assign(checks, { warnings, notes });
   const line = (text, cls) => {
-    const o = state.components.find((c) => about(labelOf(c), text)), li = make('li', { className: cls });
+    const o = [...state.components, ...state.straps].find((c) => about(labelOf(c), text)), li = make('li', { className: cls });
     if (!o) { li.textContent = capital(text); return li; }
     li.append(make('button', { textContent: capital(text), title: 'Show it', onclick: () => {        // light up the component, or just the strap
       const n = shown ? shown.feet.findIndex((f) => about(f.label, text)) : -1;
@@ -246,14 +264,14 @@ function setChecks(warnings, notes = []) {
     } }));
     return li;
   };
-  $('warnings').replaceChildren(...(warnings.length ? warnings.map((w) => line(w, severe(w) ? 'bad' : '')) : [line(state.components.length ? 'No problems found' : 'Nothing to check yet', 'good')]), ...notes.map((w) => line(w, 'info')));
-  const f1 = (x) => (x == null ? '–' : x.toFixed(1)), feet = shown?.feet ?? [];
+  $('warnings').replaceChildren(...(warnings.length ? warnings.map((w) => line(w, severe(w) ? 'bad' : '')) : [line(!empty() ? 'No problems found' : 'Nothing to check yet', 'good')]), ...notes.map((w) => line(w, 'info')));
+  const f1 = (x) => (x == null ? '–' : x.toFixed(1)), feet = fittedStraps();
   $('report').hidden = !feet.length;
   $('report').tBodies[0].replaceChildren(...feet.map((f) => {
     const clear = f.holes.map((h) => h.driverClearance).filter((x) => x != null);
     return make('tr', {}, ...[capital(f.label), f.fit.maxGap.toFixed(2), f.holes.map((h) => f1(h.boneThickness)).join(', ') || '–', clear.length ? f1(Math.min(...clear)) : '–'].map((textContent) => make('td', { textContent })));
   }));
-  $('export').disabled = exporting || !fits();
+  $('export').disabled = exporting || !fits() || state.straps.length > 0; $('noExport').hidden = !state.straps.length;
   syncAll();
 }
 const DIMS = {
@@ -296,7 +314,7 @@ function useSkull(bytes, info, fresh = true) {
     try {
       const pos = parseBinarySTL(bytes, info.scale), forWorker = pos.slice(), same = skullBytes === bytes, f = same ? info.scale / skullInfo.scale : 1;
       closeMenu(); view.selected = view.hot = view.hotLeg = null;
-      if (same) for (const o of [...state.components, ...marks()]) o.point = mul(o.point, f); else { state.components = []; state.craniotomies = []; state.arrays = []; forget(); }
+      if (same) for (const o of [...state.components, ...state.straps, ...marks()]) o.point = mul(o.point, f); else { state.components = []; state.straps = []; state.craniotomies = []; state.arrays = []; forget(); }
       skull = new Skull(pos); skullBytes = bytes; skullInfo = info;
       setBone(skull.geometry); startWorker(forWorker);
       const s = skull.max.map((v, i) => v - skull.min[i]), odd = Math.max(...s) > 400 || Math.max(...s) < 30;
@@ -367,7 +385,6 @@ $('loadFile').onchange = async (e) => {
   if (!f) return;
   try {
     const j = upgrade(JSON.parse(await f.text()));      // refuse a bad file before changing anything
-    if (j.straps.length) throw new Error('it has free-standing straps, which the app cannot show yet');
     if (j.skull.name !== skullInfo?.name) {
       if (!listed(j.skull.name) || skullInfo?.id) throw new Error(`it was made on "${j.skull.name}". Open that skull first, then load the design`);
       const b = await fetchSkull(j.skull.name); $('skulls').value = j.skull.name;
@@ -377,7 +394,7 @@ $('loadFile').onchange = async (e) => {
     view.selected = view.hot = view.hotLeg = null; closeMenu(); forget(); fileNote(null);
     $('name').value = f.name.replace(/(\.design)?\.json$/, '');
     render(); paramTable(); paintMarks(); update();
-    const first = state.components[0]; if (first) look(add(tilted(first.normal, first.tilt), [0.4, -0.8, 0]), 190, middle());
+    const first = state.components[0] ?? state.straps[0]; if (first) look(add(tilted(first.normal, first.tilt), [0.4, -0.8, 0]), 190, middle());
     openPanel(null);
   } catch (x) { fileNote(`Cannot load ${f.name}: ${x.message}`); }
 };
@@ -399,7 +416,7 @@ $('export').onclick = async () => {
     if (r.ok && stuck.length) { const n = document.createElement('p'); n.className = 'note alert'; n.textContent = `Exported, but check these screws: ${stuck.join('; ')}.`; out.append(n); }
     const pre = document.createElement('pre'); pre.textContent = r.log.trim(); out.prepend(p); out.append(pre);
   } catch (x) { out.textContent = `Export failed: ${x.message}`; }
-  clearInterval(tick); exporting = false; $('export').disabled = !fits(); $('export').textContent = 'Export STEP'; $('tool-save').classList.remove('working');
+  clearInterval(tick); exporting = false; $('export').disabled = !fits() || state.straps.length > 0; $('export').textContent = 'Export STEP'; $('tool-save').classList.remove('working');
   $('result').replaceChildren(out);
 };
 

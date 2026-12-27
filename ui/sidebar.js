@@ -1,16 +1,17 @@
 // The list of components on the right, and the options menu that a right click opens on the canvas.
-import { P, $, NAMES, actions, capital, checks, isMark, labelOf, legOf, legs, state, view, wrap } from './state.js';
+import { P, $, NAMES, actions, capital, checks, isMark, isStrap, labelOf, legOf, legs, state, view, wrap } from './state.js';
 import { tally } from '../src/checks.js';
+import { MAX_HOLES } from '../src/handle.js';
 import { MAX_CHAMBERS, MAX_MARKS } from './scene.js';
 
 export const SECTIONS = [
   { key: 'post', title: 'Headposts' }, { key: 'craniotomies', title: 'Craniotomies' }, { key: 'chamber', title: 'Chambers' }, { key: 'pedestal', title: 'Pedestal bases' },
-  { key: 'arrays', title: 'Arrays' }, { key: 'straps', title: 'Straps', later: 'Straps that stand on their own' }, { key: 'wires', title: 'Wires', later: 'Curves drawn on the skull' },
+  { key: 'arrays', title: 'Arrays' }, { key: 'straps', title: 'Straps' }, { key: 'wires', title: 'Wires', later: 'Curves drawn on the skull' },
 ];
-const MAX_STRAPS = 8, folded = new Set(), opened = new Set();
+const MAX_STRAPS = 8, MAX_FREE = 12, folded = new Set(), opened = new Set();
 export const forget = () => opened.clear();
 const itemsOf = (key) => state[key] ?? state.components.filter((c) => c.type === key);
-export const sectionOf = (o) => (state.craniotomies.includes(o) ? 'craniotomies' : state.arrays.includes(o) ? 'arrays' : o.type);
+export const sectionOf = (o) => (state.craniotomies.includes(o) ? 'craniotomies' : state.arrays.includes(o) ? 'arrays' : isStrap(o) ? 'straps' : o.type);
 
 // ---------- small building blocks ----------
 export function make(tag, props = {}, ...children) { const o = Object.assign(document.createElement(tag), props); o.append(...children); return o; }
@@ -71,6 +72,12 @@ function shapeBox(k) {
   const s = make('select', { onchange: () => { k.size = s.value === 'square' ? k.size * 2 : k.size / 2; k.shape = s.value; closeMenu(); actions.repaint(); render(); } }, new Option('Circle', 'circle'), new Option('Square', 'square'));   // same width
   s.setAttribute('aria-label', `${labelOf(k)} shape`); s.value = k.shape; return s;
 }
+/** Settings of a strap that stands on its own. */
+const freeFields = (q) => [
+  field('Angle°', number(`${labelOf(q)} angle, degrees`, () => Math.round(q.angle), (v) => { q.angle = Math.round(wrap(v) * 10) / 10; actions.update(true); }, { step: 5, live: true })),
+  field('Holes', number(`${labelOf(q)} holes`, () => q.holes, (v) => { q.holes = Math.min(MAX_HOLES, Math.max(1, Math.round(v))); actions.update(); }, { min: 1 })),
+  field('Between, mm', number(`${labelOf(q)} spacing, mm`, () => q.interHoleGap, (v) => { if (v > 0) q.interHoleGap = Math.min(40, v); else delete q.interHoleGap; actions.update(); }, { step: 0.5, min: 0.5, blank: true, hint: () => P().strapGap, off: () => q.holes < 2 })),
+];
 
 const strapSet = {
   angle: (f, v) => { f.angle = Math.round(wrap(v ?? 0) * 10) / 10; },
@@ -116,6 +123,7 @@ function item(o) {
   box.append(row);
   if (opened.has(o)) {
     if (isMark(o)) body.append(make('div', { className: 'fields' }, ...markFields(o)));
+    else if (isStrap(o)) body.append(make('div', { className: 'fields' }, ...freeFields(o)));
     else {
       body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...(o.type === 'post' ? [] : [height(o)]));
       if (o.feet.length) body.append(strapTable(o));
@@ -126,10 +134,10 @@ function item(o) {
   row.onmouseenter = () => { view.hot = o; actions.hover(); }; row.onmouseleave = () => { view.hot = null; actions.hover(); };
   return live(box, () => box.classList.toggle('selected', view.selected === o));
 }
-const full = (key) => (key === 'craniotomies' || key === 'arrays' ? state.craniotomies.length + state.arrays.length >= MAX_MARKS : key === 'chamber' && itemsOf(key).length >= MAX_CHAMBERS);
+const full = (key) => (key === 'craniotomies' || key === 'arrays' ? state.craniotomies.length + state.arrays.length >= MAX_MARKS : key === 'chamber' && itemsOf(key).length >= MAX_CHAMBERS || key === 'straps' && state.straps.length >= MAX_FREE);
 export function render() {
   $('sections').replaceChildren(...SECTIONS.map(({ key, title, later }) => {
-    const list = later ? [] : itemsOf(key), open = !folded.has(key), one = NAMES[key] ?? { craniotomies: 'craniotomy', arrays: 'array' }[key];
+    const list = later ? [] : itemsOf(key), open = !folded.has(key), one = NAMES[key] ?? { craniotomies: 'craniotomy', arrays: 'array', straps: 'strap' }[key];
     if (later) return make('section', { className: 'later', title: later }, make('div', { className: 'head' }, make('h2', { textContent: title }), make('span', { className: 'note', textContent: 'coming' })));
     const name = make('button', { className: 'name', disabled: !list.length, onclick: () => { open ? folded.add(key) : folded.delete(key); render(); } }, icon('fold'), make('h2', { textContent: title }), make('span', { className: 'note', textContent: list.length || '' }));
     name.setAttribute('aria-expanded', open && !!list.length);
@@ -153,7 +161,7 @@ function openMenu(e, title, ...nodes) {
 }
 const entry = (text, act, disabled = false) => make('button', { className: 'entry', textContent: text, disabled, onclick: () => { closeMenu(); act(); } });
 export function objectMenu(e, o) {
-  const more = isMark(o) ? [make('div', { className: 'fields' }, ...markFields(o))] : [
+  const more = isMark(o) ? [make('div', { className: 'fields' }, ...markFields(o))] : isStrap(o) ? [make('div', { className: 'fields' }, ...freeFields(o))] : [
     make('div', { className: 'fields' }, ...direction(o)), lockBox(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
     entry('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), entry('Space straps evenly', () => spaceEvenly(o), o.feet.length < 2), entry('Look along it', () => actions.along(o)),
   ];

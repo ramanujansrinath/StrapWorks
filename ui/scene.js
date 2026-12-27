@@ -106,6 +106,7 @@ export function draw(m) {
   const mesh = (b, tag) => { b.computeVertexNormals(); const o = new THREE.Mesh(b, PLAIN[0]); Object.assign(o.userData, tag); part.add(o); };
   const buffer = (g) => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(g.positions, 3)); return b.setIndex(new THREE.BufferAttribute(g.index, 1)); };
   m.straps.forEach((g, i) => mesh(buffer(g), { kind: 'strap', leg: i, comp: m.feet[i].part }));
+  m.freeMeshes.forEach((g, i) => mesh(buffer(g), { kind: 'free', free: i }));
   m.bodies.forEach((g, i) => mesh(buffer(g), { kind: 'body', comp: i }));
   m.components.forEach((c, i) => {
     if (c.type !== 'post') return;
@@ -117,7 +118,7 @@ export function draw(m) {
 
   const r = p.holeDiameter / 2, R = p.csinkDiameter / 2, k = Math.tan(p.csinkAngle / 2 / deg), z0 = p.footThickness - (R - r) / k;
   const lathe = new THREE.LatheGeometry([[r, 0], [r, z0], [R, p.footThickness]].map(([x, y]) => new THREE.Vector2(x, y)), 40).rotateX(Math.PI / 2);
-  const holes = m.feet.flatMap((f) => f.holes);
+  const holes = [...m.feet, ...m.free].flatMap((f) => f.holes);
   for (const h of holes) {
     const o = new THREE.Mesh(lathe, holeMat);
     o.quaternion.setFromUnitVectors(Z, new THREE.Vector3(...h.normal)); o.position.set(...h.point); part.add(o);
@@ -141,12 +142,12 @@ export function draw(m) {
 export function paint() {
   if (!drawn) return;
   for (const o of part.children) {
-    const { kind, leg, comp } = o.userData, c = drawn.components[comp];
+    const { kind, leg, comp, free } = o.userData;
     if (!kind) continue;
-    const label = kind === 'strap' ? drawn.feet[leg].label : c.label;
-    const w = drawn.warnings.filter((t) => (kind === 'strap' ? about(label, t) : t.startsWith(`${label}:`)));
-    const hot = (view.hot && view.hot === state.components[comp]) || (kind === 'strap' && view.hotLeg === leg);
-    o.material = (hot ? HOT : !view.skull ? PLAIN : w.some(severe) ? BAD : w.length ? WARN : PLAIN)[comp % LAYERS];
+    const label = (kind === 'strap' ? drawn.feet[leg] : kind === 'free' ? drawn.free[free] : drawn.components[comp]).label;
+    const w = drawn.warnings.filter((t) => (kind !== 'body' ? about(label, t) : t.startsWith(`${label}:`)));
+    const hot = (view.hot && view.hot === (kind === 'free' ? state.straps[free] : state.components[comp])) || (kind === 'strap' && view.hotLeg === leg);
+    o.material = (hot ? HOT : !view.skull ? PLAIN : w.some(severe) ? BAD : w.length ? WARN : PLAIN)[(kind === 'free' ? drawn.components.length + free : comp) % LAYERS];
   }
   redraw();
 }

@@ -7,9 +7,10 @@ Design titanium headposts, recording chambers and pedestal bases that conform to
 A modular version is in development:
 
 - Swap the post for your own
-- Add free-standing straps one by one
 - Draw wires on the skull
 - Import other custom hardware (STEP files only)
+
+Known issue: designs with free-standing straps cannot be exported yet, neither as STEP nor as STL. Saving keeps them in the design file.
 
 Place posts, chambers, pedestal holders and custom hardware, then connect them with straps into one customized mount.
 
@@ -35,6 +36,7 @@ Opens http://localhost:8765. Load your skull with the folder button on the left,
 
 - **Headposts, chambers and pedestal bases:** number, position, tilt, turn, straps of their own
 - **Straps:** number, angle, screw holes per strap, gap before the first hole, between holes and before the last, thickness, width
+- **Free-standing straps:** straight, anywhere on the skull; position, angle, number of screw holes, spacing
 - **Craniotomies and arrays:** circles and squares marked on the skull, size, turn; only marks, nothing is checked against them
 - **Headpost base:** diameter, height, fillet
 - **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter. Defaults suit Synthes 2.7 mm cortex screws

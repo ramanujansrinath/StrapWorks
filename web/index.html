@@ -32,6 +32,7 @@
     <div class="row"><label for="name">Name</label><input id="name" value="headpost"></div>
     <button id="save" class="wide">Save design + STL</button>
     <button id="export" class="wide" disabled>Export STEP</button>
+    <p id="noExport" class="note alert" hidden>Straps that stand on their own cannot be exported yet. Saving keeps them in the design, without an STL.</p>
     <div id="result"></div>
   </div>
   <div class="panel large" id="panel-checks" hidden>
@@ -46,7 +47,7 @@
   </div>
   <div class="panel" id="panel-help" hidden>
     <header><h2>Mouse</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
-    <dl><dt>Drag a component</dt><dd>move it</dd><dt>Drag its strap</dt><dd>swing it</dd><dt>Right-click anything</dt><dd>its options: tilt, turn, straps, hide the skull</dd><dt>Drag elsewhere</dt><dd>turn the view</dd><dt>Right-drag</dt><dd>shift the view</dd><dt>Scroll</dt><dd>zoom</dd></dl>
+    <dl><dt>Drag a component</dt><dd>move it</dd><dt>Drag its strap</dt><dd>swing it</dd><dt>Drag a free strap</dt><dd>by its middle to move it, by an end to swing it or make it longer or shorter</dd><dt>Right-click anything</dt><dd>its options: tilt, turn, straps, hide the skull</dd><dt>Drag elsewhere</dt><dd>turn the view</dd><dt>Right-drag</dt><dd>shift the view</dd><dt>Scroll</dt><dd>zoom</dd></dl>
   </div>
   <div id="views" role="group" aria-label="View">
     <button data-view="top" data-tip="View from the top" aria-label="View from the top"><svg viewBox="0 0 24 24"><path class="face" d="M12 3l8 4.5-8 4.5-8-4.5z"/><path d="M4 7.5v9l8 4.5 8-4.5v-9M12 12v9"/></svg></button>

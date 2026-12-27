@@ -8,6 +8,7 @@ export const capital = (s) => s[0].toUpperCase() + s.slice(1);
 
 export const state = {
   components: [],              // { type, point, normal, tilt, turn, feet, lock }, see src/design.js
+  straps: [],                  // free-standing: { point, normal, angle, holes, interHoleGap? }
   craniotomies: [], arrays: [],                          // markings only: see src/marks.js
   params: {},                  // only values that differ from DEFAULTS
 };
@@ -17,12 +18,16 @@ export const actions = {};     // filled in by app.js: update, refresh, select, 
 
 export const P = () => ({ ...DEFAULTS, ...state.params });
 export const NAMES = { post: 'headpost', chamber: 'chamber', pedestal: 'pedestal base' };
+export const isStrap = (o) => state.straps.includes(o);
+/** Is there anything to build? */
+export const empty = () => !state.components.length && !state.straps.length;
 export const isMark = (o) => state.craniotomies.includes(o) || state.arrays.includes(o);
 export const marks = () => [...state.craniotomies, ...state.arrays];
 /** The name used in warnings, e.g. "chamber 2". */
 export function labelOf(o) {
   if (state.craniotomies.includes(o)) return `craniotomy ${state.craniotomies.indexOf(o) + 1}`;
   if (state.arrays.includes(o)) return `array ${state.arrays.indexOf(o) + 1}`;
+  if (isStrap(o)) return `strap ${state.straps.indexOf(o) + 1}`;
   return `${NAMES[o.type]} ${state.components.filter((c) => c.type === o.type).indexOf(o) + 1}`;
 }
 /** The straps of every component, numbered as in the fitted design. */
