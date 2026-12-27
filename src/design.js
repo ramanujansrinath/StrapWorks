@@ -2,10 +2,11 @@
 //
 //   { app: 'strapworks', version: 3, skull: { name, scale },
 //     components: [{ type: 'post' | 'chamber' | 'pedestal', point, normal, tilt: [a, b], turn, feet: [...], lock? }],
-//     straps: [], craniotomies: [...], arrays: [...], params }
+//     straps: [{ point, normal, angle, holes, interHoleGap? }], craniotomies: [...], arrays: [...], params }
 //
 // point: on the skull. normal: of the skull there. tilt: degrees away from it. turn: degrees about the component's own axis.
 // feet (the component's own straps, in the app): { angle, holes, firstGap?, interHoleGap?, lastGap? }. lock: keep the direction while moving.
+// straps: free-standing, straight, belonging to no component. point: their middle. angle: degrees about the normal. interHoleGap: mm.
 // craniotomies, arrays: markings on the skull, see marks.js. params: only values that differ from DEFAULTS in conform.js.
 // Version 1 had the headpost's fields at the top level and everything else in `parts`; version 2 had one list of `keepouts`.
 // All of them could have a `margin` around the markings, now ignored.
@@ -33,7 +34,7 @@ export function upgrade(j) {
   const { keepouts = [], margin, ...d } = j.version === 1 ? fromVersion1(j) : j;
   const out = { straps: [], craniotomies: keepouts, arrays: [], params: {}, ...d, app: 'strapworks', version: VERSION };
   if (['components', 'straps', 'craniotomies', 'arrays'].some((k) => !Array.isArray(out[k]))) throw new Error('the file is damaged: a list is missing');
-  if (out.straps.length) throw new Error('it has free-standing straps, which this version cannot show yet');
+  for (const s of out.straps) if (!triple(s?.point) || !triple(s.normal) || !Number.isFinite(s.angle) || !(s.holes >= 1)) throw new Error('the file is damaged: a strap is incomplete');
   for (const c of out.components) {
     if (!TYPES.includes(c.type)) throw new Error(`it contains an unknown component, "${c.type}"`);
     if (!triple(c.point) || !triple(c.normal) || !Array.isArray(c.feet)) throw new Error(`the file is damaged: a ${c.type} is incomplete`);
@@ -43,6 +44,7 @@ export function upgrade(j) {
 }
 
 /** A design in the current format -> what conform() takes. */
-export const fitInputs = ({ components, params }) => ({
+export const fitInputs = ({ components, params, straps = [] }) => ({
   components: components.map((c) => ({ type: c.type, point: c.point, axis: tilted(c.normal, c.tilt), turn: c.turn, feet: c.feet })), params,
+  straps: straps.map(({ normal, ...s }) => ({ ...s, axis: normal })),
 });

@@ -1,5 +1,6 @@
 // Finds a sound place on the skull for something new. Pure, no DOM.
-import { localFrame } from './conform.js';
+import { conform, localFrame } from './conform.js';
+import { fitInputs } from './design.js';
 import { add, sub, mul, mad, dot, cross, len, unit, reject } from './vec.js';
 
 const TURNS = Array.from({ length: 12 }, (_, i) => i * Math.PI / 6);
@@ -44,4 +45,24 @@ export function findPlace(skull, near, { room, reach = room, wishes }) {
     const f = sound(q); if (f && wishes.slice(0, k).every((w) => w(f.point, f.normal))) return f;
   }
   return null;
+}
+
+/**
+ * Where to start the first component: the top of the skull at x, y, or the nearest spot within a few mm, along the
+ * midline (y) before across it, that fits without warnings. If none does, the one with the fewest. Null if there is no bone at x, y.
+ */
+export function startPlace({ cast, max }, [x, y], component, params = {}) {
+  let best = null, least = Infinity;
+  for (const [dx, dy] of [[0, 0], ...[1, 2, 4, 6].flatMap((r) => [[0, r], [0, -r], [r, 0], [-r, 0]])]) {
+    const t = cast([x + dx, y + dy, max[2] + 10], [0, 0, -1]);
+    if (t === null) { if (!best) return null; continue; }
+    try {
+      const f = localFrame(cast, [x + dx, y + dy, max[2] + 10 - t], [0, 0, 1]);
+      best ??= f;                                                       // even if nothing can be fitted anywhere
+      const fit = fitInputs({ components: [{ ...component, ...f }], params }), n = conform(cast, fit.components, fit.params).warnings.length;
+      if (n < least) { least = n; best = f; }
+      if (n === 0) break;
+    } catch { /* cannot be fitted here */ }
+  }
+  return best;
 }

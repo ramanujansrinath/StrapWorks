@@ -87,7 +87,7 @@ test('screws with no room are dropped and reported; the foot still joins the par
 test('a foot pushed far out is fitted to the bone all the way to its tip', () => {
   for (const y of [18, 22, 26]) for (const x of [-6, 5]) {
     const d = conform(s.cast, { point: f.point, axis: f.normal }, [{ angle: 90, holes: 4 }, { angle: 200, holes: 3 }], { grid: 1 }, [at('chamber', x, y), at('pedestal', -20, -8)]);
-    d.feet.forEach((k, i) => assert.ok(k.endArc <= d.sampled[i], `${k.endArc} > ${d.sampled[i]}`));
+    d.feet.forEach((k, i) => assert.ok(k.endArc <= d.sampled[i][1], `${k.endArc} > ${d.sampled[i][1]}`));
   }
 });
 
@@ -127,7 +127,7 @@ test('feet of a chamber: gaps are measured from its wall, and it can stand alone
   assert.ok(d.notes.some((t) => /chamber 1: separate from headpost 1/.test(t)) && !d.warnings.some((t) => /not joined/.test(t)));
   near(d.feet[0].holes.map((h) => h.arc), [11.031, 17]);
   assert.ok(footMesh(d, 3).positions.every(Number.isFinite));
-  assert.ok(d.feet.every((f, i) => f.endArc <= d.sampled[i]));
+  assert.ok(d.feet.every((f, i) => f.endArc <= d.sampled[i][1]));
 });
 
 test('crossing feet: every screw keeps its distance, and the two become one piece', () => {

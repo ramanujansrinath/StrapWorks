@@ -4,8 +4,10 @@ import { inBore } from './components.js';
 import { add, sub, mul, mad, dot, cross, unit, reject } from './vec.js';
 
 /** Closed mesh of one foot: { positions, index } in world coordinates. */
-export function footMesh(design, k, { step = 0.8, across = 10, round = 8 } = {}) {
-  const P = design.params, S = design.surface, f = design.feet[k];
+export const footMesh = (design, k, options) => strapMesh(design, design.feet[k], options);
+/** The same for any entry of design.feet or design.straps; the latter are round at both ends. */
+export function strapMesh(design, f, { step = 0.8, across = 10, round = 8 } = {}) {
+  const P = design.params, S = design.surface;
   const T = P.footThickness, w = P.footWidth / 2, c = f.origin;
   const n = f.endAxis, s = f.side, e = f.endCentre;
   let X = cross(s, n);
@@ -32,17 +34,26 @@ export function footMesh(design, k, { step = 0.8, across = 10, round = 8 } = {})
     }
     return out;
   };
-  // starts at the post axis, hidden in the hub
-  for (let i = 0; i < m; i++) {
+  /** Rows of a round end, from its widest outwards. */
+  const cap = (centre, axis, out, from) => {
+    const caps = [];
+    for (let i = 1, g = from; i <= round; i++) {
+      const a = i / round * Math.PI / 2;
+      caps.push(g = row(mad(centre, out, w * Math.sin(a)), axis, Math.max(1e-3, w * Math.cos(a)), g));
+    }
+    return caps;
+  };
+  if (f.startCentre) {
+    const back = cross(s, f.startAxis), g = row(f.startCentre, f.startAxis, w, null);
+    rows.push(...cap(f.startCentre, f.startAxis, dot(back, f.dir) > 0 ? mul(back, -1) : back, g).reverse(), g);
+  }
+  // a component's strap starts at the component's axis, hidden in its base
+  for (let i = f.startCentre ? 1 : 0; i < m; i++) {
     const q = path[Math.round(i / m * (path.length - 1))];
     rows.push(row(q, unit(reject(S.normal(...S.param(q)), s)), w, null));
   }
   const first = row(e, n, w, null);
-  let g = first; rows.push(first);
-  for (let i = 1; i <= round; i++) {
-    const a = i / round * Math.PI / 2;
-    rows.push(g = row(mad(e, X, w * Math.sin(a)), n, Math.max(1e-3, w * Math.cos(a)), g));
-  }
+  rows.push(first, ...cap(e, n, X, first));
 
   const pos = [], index = [], R = rows.length;
   const quad = (a, b, d, e2) => index.push(a, b, d, a, d, e2);

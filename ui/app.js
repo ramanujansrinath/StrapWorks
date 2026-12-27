@@ -5,7 +5,7 @@ import { DEFAULTS, holeArcs, localFrame } from '../src/conform.js';
 import { SPECS, tilted, inBore } from '../src/components.js';
 import { facing, fitInputs, upgrade, VERSION } from '../src/design.js';
 import { halfSize, insideMark } from '../src/marks.js';
-import { findPlace } from '../src/place.js';
+import { findPlace, startPlace } from '../src/place.js';
 import { about, severe, tally } from '../src/checks.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
 import { P, $, actions, capital, checks, deg, isMark, labelOf, legs, marks, state, view, wrap } from './state.js';
@@ -307,8 +307,9 @@ function useSkull(bytes, info, fresh = true) {
       const top = t === null ? null : [x, y, skull.max[2] + 10 - t];
       if (fresh && !same) {
         if (!top) throw new Error('No skull surface found under the middle of the file');
-        const q = localFrame(skull.cast, top, [0, 0, 1]);
-        state.components = [{ type: 'post', point: q.point, normal: q.normal, tilt: [0, 0], turn: 0, feet: [90, -30, -150].map((angle) => ({ angle, holes: 2 })), lock: false }];
+        const post = { type: 'post', tilt: [0, 0], turn: 0, feet: [90, -30, -150].map((angle) => ({ angle, holes: 2 })), lock: false };
+        const q = startPlace(skull, [x, y], post, state.params) ?? localFrame(skull.cast, top, [0, 0, 1]);
+        state.components = [{ ...post, point: q.point, normal: q.normal }];
       }
       camera.far = 20 * Math.max(...s); camera.updateProjectionMatrix();
       look([0.7, -1, 0.9], 2.6 * Math.max(...s), top ?? mul(add(skull.min, skull.max), 0.5));
@@ -366,6 +367,7 @@ $('loadFile').onchange = async (e) => {
   if (!f) return;
   try {
     const j = upgrade(JSON.parse(await f.text()));      // refuse a bad file before changing anything
+    if (j.straps.length) throw new Error('it has free-standing straps, which the app cannot show yet');
     if (j.skull.name !== skullInfo?.name) {
       if (!listed(j.skull.name) || skullInfo?.id) throw new Error(`it was made on "${j.skull.name}". Open that skull first, then load the design`);
       const b = await fetchSkull(j.skull.name); $('skulls').value = j.skull.name;

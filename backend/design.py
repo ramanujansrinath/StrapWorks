@@ -24,7 +24,10 @@ def upgrade(d):
 
 def read(path):
     with open(path) as f:
-        return upgrade(json.load(f))
+        d = upgrade(json.load(f))
+    if d.get('straps'):
+        raise SystemExit('free-standing straps cannot be exported yet')
+    return d
 
 
 def posts(d):

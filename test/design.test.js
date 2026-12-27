@@ -58,5 +58,5 @@ test('files that cannot be used are refused in plain words', () => {
   no({ ...now, components: null }, /list is missing/); no({ ...now, arrays: {} }, /list is missing/);
   no({ ...now, components: [...now.components, { type: 'robot' }] }, /unknown component, "robot"/);
   no({ ...now, arrays: [{ size: 3 }] }, /marking is incomplete/);
-  no({ ...now, straps: [{}] }, /straps/);
+  no({ ...now, straps: [{}] }, /strap is incomplete/);
 });

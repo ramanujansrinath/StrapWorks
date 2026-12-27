@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
-import { findPlace, outside, soundSite } from '../src/place.js';
-import { conform } from '../src/conform.js';
+import { findPlace, outside, soundSite, startPlace } from '../src/place.js';
+import { conform, localFrame } from '../src/conform.js';
 import { severe } from '../src/checks.js';
 import { add, dot, len, mul, sub } from '../src/vec.js';
 
@@ -31,4 +31,17 @@ test('wishes are given up from the last; the first never is', () => {
   const near = [0, 0, 40], away = (p) => len(sub(p, near)) > 15, never = () => false;
   assert.ok(away(findPlace(s, near, { room: 6, wishes: [away, never] }).point));
   assert.equal(findPlace(s, near, { room: 6, wishes: [never, any] }), null);
+});
+
+test('the first post moves a little to a spot without warnings, and only if it has to', () => {
+  const post = { type: 'post', tilt: [0, 0], turn: 0, feet: [90, -30, -150].map((angle) => ({ angle, holes: 2 })) };
+  const count = (k, f) => conform(k.cast, [{ type: 'post', point: f.point, axis: f.normal, feet: post.feet }], { grid: 1 }).warnings.length;
+  const moved = (k, [x, y]) => { const f = startPlace(k, [x, y], post, { grid: 1 }); return [Math.hypot(f.point[0] - x, f.point[1] - y), count(k, f)]; };
+  const [still, none] = moved(s, [0, 0]);
+  assert.ok(still < 0.1 && none === 0);
+  const bumpy = new Skull(syntheticSkull({ bump: 1 })), at = [-12, 0], d = bumpy.cast([...at, bumpy.max[2] + 10], [0, 0, -1]);
+  assert.ok(count(bumpy, localFrame(bumpy.cast, [...at, bumpy.max[2] + 10 - d], [0, 0, 1])) > 0);
+  const [far, left] = moved(bumpy, at);
+  assert.ok(far > 0.5 && far < 7 && left === 0, `${far} ${left}`);
+  assert.equal(startPlace(s, [500, 0], post), null);
 });

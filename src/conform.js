@@ -7,7 +7,8 @@
 // with (a,b) in mm, azimuthal-equidistant about the middle of all components. Feet
 // therefore never have nearly coincident undersides, which is what breaks CAD booleans.
 // No component is special: posts, chambers and pedestal bases are one list, feet are optional.
-import { SPECS, inBore, offAxis, placeHoles, screwAxes } from './components.js';
+// Free straps belong to no component: straight, round at both ends, joined to whatever they overlap.
+import { SPECS, inBore, offAxis, placeAnyHoles, placeHoles, screwAxes } from './components.js';
 import { add, sub, mul, mad, dot, cross, len, unit, reject } from './vec.js';
 
 export const DEFAULTS = {
@@ -17,6 +18,7 @@ export const DEFAULTS = {
   firstGap: 4.681,      // hub edge to centre of first hole
   interHoleGap: 5.969,  // centre to centre
   lastGap: null,        // second-last to last hole, centre to centre; null = same as interHoleGap
+  strapGap: 7,          // centre to centre on straps that stand on their own
   // Screws: Synthes 2.7 mm cortex, self-tapping, 5.0 mm rounded head.
   holeDiameter: 2.90, csinkDiameter: 5.50, csinkAngle: 90,
   filletRadius: 1.0,
@@ -44,6 +46,14 @@ export function holeArcs(foot, P, r0 = P.hubDiameter / 2) {
   for (let i = 1; i < foot.holes; i++) out.push(out[i - 1] + (i === foot.holes - 1 ? last : inter));
   if (out.some((v, i) => !(v > (i ? out[i - 1] : 0)))) throw new Error('Hole gaps must be positive');
   return out;
+}
+
+/** The same for a free strap, from its middle: negative on one side, positive on the other. */
+export function strapArcs(strap, P) {
+  const gap = strap.interHoleGap ?? P.strapGap, n = strap.holes;
+  if (!(Number.isInteger(n) && n >= 1 && n <= 12)) throw new Error('A strap needs 1 to 12 holes');
+  if (!(gap > 0)) throw new Error('Hole gaps must be positive');
+  return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * gap);
 }
 
 /** Mean outward normal and surface point near `point`, looking along -up. */
@@ -279,8 +289,8 @@ function anchor(cast, comps) {
  */
 function facingSphere(cast, C, R, mid, parts, dirs) {
   const at = parts.map((c) => unit(sub(c.point, C)));
-  for (const q of dirs) for (const k of [0.6, 1]) {        // along each foot, as an arc on the first sphere
-    const u = unit(sub(q.o, C)), t = unit(reject(q.d, u)), a = k * q.end / R;
+  for (const q of dirs) for (const k of q.free ? [-1, -0.6, 0, 0.6, 1] : [0.6, 1]) {        // along each foot, as an arc on the first sphere
+    const u = unit(sub(q.o, C)), t = unit(reject(q.d, u)), a = k * (k < 0 ? q.begin : q.end) / R;
     at.push(add(mul(u, Math.cos(a)), mul(t, Math.sin(a))));
   }
   const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];
@@ -304,26 +314,29 @@ function facingSphere(cast, C, R, mid, parts, dirs) {
  *   point: on the skull. axis: unit, outward. turn: degrees about the axis.
  *   feet: [{ angle, holes, firstGap?, interHoleGap?, lastGap? }], angles in degrees about the axis, unaffected by turn.
  *   Where screws compete for room, those of components further down the list give way.
+ * @param straps  free straps: [{ point, axis, angle, holes, interHoleGap? }]. point: the middle, on the skull. angle: as for feet.
+ *   Their ends stay where they are asked for; their screws make way for components and for all screws before them.
  */
-export function conform(cast, components, options = {}) {
-  if (!components.length) throw new Error('nothing to build: add a post, chamber or pedestal base');
+export function conform(cast, components, options = {}, straps = []) {
+  if (!components.length && !straps.length) throw new Error('nothing to build: add a post, chamber, pedestal base or strap');
   // The sampled area is sized on a plain sphere. On a real skull a pushed-out foot can end further out,
   // where nothing was fitted to the bone: then fit again with the length it turned out to need.
-  const many = components.length > 1;
-  let need = components.flatMap((c) => c.feet ?? []).map(() => 0), grow = 1;
+  const many = components.length + 2 * straps.length > 1;
+  let need = [...components.flatMap((c) => c.feet ?? []), ...straps].map(() => [0, 0]), grow = 1;
   for (let k = 0; ; k++) {
     let d;
-    try { d = conformOnce(cast, components, options, grow, need); } catch (e) {
+    try { d = conformOnce(cast, components, options, straps, grow, need); } catch (e) {
       if (!(many && /runs off the sampled/.test(e.message)) || k > 3) throw e;
       grow *= 1.3; continue;
     }
-    if (!many || d.feet.every((f, i) => f.endArc <= d.sampled[i])) return d;
+    const long = [...d.feet, ...d.straps].map((f) => [-(f.startArc ?? 0), f.endArc]);        // from the middle or the component to each end
+    if (!many || long.every((l, i) => l.every((x, j) => x <= d.sampled[i][j]))) return d;
     if (k > 5) throw new Error('a strap pushed aside by another component does not settle; move the component a little');
-    need = d.feet.map((f, i) => Math.max(need[i], f.endArc + 1));
+    need = long.map((l, i) => l.map((x, j) => Math.max(need[i][j], x + 1)));
   }
 }
-function conformOnce(cast, components, options, grow, need) {
-  const P = { ...DEFAULTS, ...options }, w2 = P.footWidth / 2, many = components.length > 1;
+function conformOnce(cast, components, options, straps, grow, need) {
+  const P = { ...DEFAULTS, ...options }, w2 = P.footWidth / 2, many = components.length + 2 * straps.length > 1;
   const parts = components.map((c) => {
     const axis = unit(c.axis), t = (c.turn ?? 0) * Math.PI / 180, u = angleZero(axis);
     return { type: c.type, ...specOf(c.type, P), point: c.point, axis, turn: c.turn ?? 0, xref: add(mul(u, Math.cos(t)), mul(cross(axis, u), Math.sin(t))) };
@@ -337,18 +350,23 @@ function conformOnce(cast, components, options, grow, need) {
     const d = add(mul(x, Math.cos(t)), mul(cross(axis, x), Math.sin(t))), want = holeArcs(f, P, r0);
     return { f, part, o: c.point, axis, r0, d, s: cross(axis, d), want, end: want[want.length - 1], label: `${label} strap ${i + 1}` };
   }));
-  const arcs = dirs.map((q) => q.want);
+  // Free straps come after them: they give way. begin, end: how far they reach on either side of their middle.
+  straps.forEach((f, i) => {
+    const axis = unit(f.axis), x = angleZero(axis), t = f.angle * Math.PI / 180, d = add(mul(x, Math.cos(t)), mul(cross(axis, x), Math.sin(t))), want = strapArcs(f, P);
+    dirs.push({ f, free: true, part: -1, o: f.point, axis, r0: 0, d, s: cross(axis, d), want, begin: -want[0], end: want.at(-1), label: `strap ${i + 1}` });
+  });
+  const stands = [...parts, ...straps.map((f) => ({ point: f.point, axis: unit(f.axis) }))];        // everything with a place of its own on the skull
 
   // Base sphere and sampling grid
-  const lf = anchor(cast, parts);
+  const lf = anchor(cast, stands);
   let R = fitRadius(cast, lf.point, lf.normal), C = mad(lf.point, lf.normal, -R), ez = lf.normal;
   if (many) ({ C, R, ez } = facingSphere(cast, C, R, lf.point, parts, dirs));
   const ex0 = unit(reject(angleZero(many ? ez : parts[0].axis), ez));
 
-  /** Walks outward along foot k on a surface; remembers the path. */
-  const walker = (surf, k, ds) => {
+  /** Walks outward along foot k on a surface; remembers the path. back: the other way, for free straps. */
+  const walker = (surf, k, ds, back = false) => {
     // A foot can be pushed a long way; it stops where the head turns 80 degrees from its component.
-    const { d, s, o, axis } = dirs[k], path = [surf.hitLine(o, axis)], w = { ds, path, edge: Infinity };
+    const { o, axis } = dirs[k], d = mul(dirs[k].d, back ? -1 : 1), s = mul(dirs[k].s, back ? -1 : 1), path = [surf.hitLine(o, axis)], w = { ds, path, edge: Infinity };
     const step = (q, l) => {
       const [a, b] = surf.param(q);
       let t = unit(cross(s, surf.normal(a, b)));
@@ -367,31 +385,38 @@ function conformOnce(cast, components, options, grow, need) {
   /** Screw positions clear of every component (a post's own feet start at its hub, so it does not count for them), and where the foot itself ends. */
   const keepOff = Math.max(P.csinkDiameter, P.driverDiameter) / 2 + P.partClearance;
   const pitch = P.csinkDiameter + 0.3, apart = P.csinkDiameter + 1.5;    // on one foot; between crossing feet
-  /** `taken`: screws already placed on earlier feet, which stay put. */
+  /** What the screws of foot k must keep away from. `taken`: screws already placed on earlier feet, which stay put. */
+  const rulesFor = (k, taken) => [
+    ...parts.filter((c, j) => j !== dirs[k].part || c.type !== 'post').map((c) => ({ c, label: c.label, r: c.radius + keepOff, off: (p) => offAxis(c, p) })),
+    ...taken.map((t) => ({ label: 'other screws', r: apart, off: (p) => len(sub(p, t)) })),
+  ];
+  /** Stretches of a walked centreline, up to arc length L, that are too close to something. */
+  const scan = (w, rules, L) => {
+    const runs = [];
+    w.to(L);
+    rules.forEach((c) => {
+      let from = null, mid = 0, low = Infinity;
+      for (let q = 0; ; q++) {
+        if (q >= w.path.length) {
+          if (from === null) break;
+          w.to(q * w.ds);
+          if (q >= w.path.length) { runs.push({ c, from, to: Infinity, mid, low }); break; }
+        }
+        const v = c.off(w.path[q]);
+        if (v < c.r) { from ??= Math.max(0, (q - 1) * w.ds); if (v < low) { low = v; mid = q * w.ds; } }
+        else if (from !== null) { runs.push({ c, from, to: q * w.ds, mid, low }); from = null; low = Infinity; if (q * w.ds > L) break; }
+      }
+    });
+    return runs;
+  };
   const layout = (w, k, taken) => {
     const { want, part, r0 } = dirs[k];
     if (!many) return { arcs: want, end: want[want.length - 1], blockedBy: [] };
-    const rules = parts.filter((c, j) => j !== part || c.type !== 'post').map((c) => ({ c, label: c.label, r: c.radius + keepOff, off: (p) => offAxis(c, p) }));
-    for (const t of taken) rules.push({ label: 'other screws', r: apart, off: (p) => len(sub(p, t)) });
+    const rules = rulesFor(k, taken);
     let got = want, end = want[want.length - 1], runs = [];
     for (let pass = 0; pass < 8; pass++) {
       const L = end + w2 + 2;
-      w.to(L);
-      // stretches of the foot's centreline too close to a part
-      runs = [];
-      rules.forEach((c) => {
-        let from = null, mid = 0, low = Infinity;
-        for (let q = 0; ; q++) {
-          if (q >= w.path.length) {
-            if (from === null) break;
-            w.to(q * w.ds);
-            if (q >= w.path.length) { runs.push({ c, from, to: Infinity, mid, low }); break; }
-          }
-          const v = c.off(w.path[q]);
-          if (v < c.r) { from ??= Math.max(0, (q - 1) * w.ds); if (v < low) { low = v; mid = q * w.ds; } }
-          else if (from !== null) { runs.push({ c, from, to: q * w.ds, mid, low }); from = null; if (q * w.ds > L) break; }
-        }
-      });
+      runs = scan(w, rules, L);
       got = placeHoles(want, [...runs.map((x) => [x.from, x.to]), [w.edge, Infinity]], pitch, Math.min(want[0], r0 + P.csinkDiameter / 2 + 0.3));
       // A foot that stops right beside a part is run into it, so the two join over their full width.
       const short = got.length < want.length;
@@ -403,16 +428,39 @@ function conformOnce(cast, components, options, grow, need) {
     return { arcs: got, end, blockedBy: [...new Set(runs.filter((x) => x.c.c !== parts[part]).map((x) => x.c.label))] };
   };
 
+  /**
+   * The same for a free strap, walked both ways from its middle. The strap itself stays where it was asked for; its screws
+   * move within it, or a little past its ends. One that finds no room is left out.
+   */
+  const layoutFree = (fore, aft, k, taken) => {
+    const { want } = dirs[k], rules = rulesFor(k, taken), slack = pitch / 2, first = want[0], last = want.at(-1), far = slack + w2 + 2;
+    const flip = (x) => ({ ...x, from: -x.to, to: -x.from, mid: -x.mid }), runs = scan(fore, rules, last + far);
+    for (const x of scan(aft, rules, far - first).map(flip)) {        // one stretch across the middle is found from both sides
+      const other = x.to === 0 && runs.find((q) => q.c === x.c && q.from === 0);
+      if (other) Object.assign(other, { from: x.from }, x.low < other.low ? { low: x.low, mid: x.mid } : {}); else runs.push(x);
+    }
+    const { arcs, kept } = placeAnyHoles(want, [...runs.map((x) => [x.from, x.to]), [-Infinity, -aft.edge], [Math.min(last + slack, fore.edge), Infinity]], pitch, first - slack);
+    let begin = Math.min(first, arcs[0] ?? 0), end = Math.max(last, arcs.at(-1) ?? 0);
+    // An end that reaches a part is run into it, so the two join over their full width.
+    for (const x of runs) if (x.c.c && x.low < x.c.c.radius) {
+      if (x.mid > end && end + w2 + 1 > x.from + keepOff) end = x.mid;
+      if (x.mid < begin && begin - w2 - 1 < x.to - keepOff) begin = x.mid;
+    }
+    const hit = runs.filter((x) => want.some((a) => a > x.from && a < x.to));
+    return { arcs, kept, begin: Math.max(begin, -aft.edge), end: Math.min(end, fore.edge), off: first < -aft.edge || last > fore.edge, blockedBy: [...new Set(hit.map((x) => x.c.label))] };
+  };
+
   // First on the plain sphere, to learn how large an area must be sampled.
   const ball = new Patch(C, R, ez, ex0, Math.min(2.6 * R, 130), 4);
   let reach = many ? 0 : parts[0].radius;
   const guess = [];
   dirs.forEach((q, k) => {
     if (!many) { reach = Math.max(reach, q.end + w2); return; }
-    const w = walker(ball, k, 0.5), l = layout(w, k, guess);
-    l.arcs.forEach((a) => guess.push(w.at(a)));
-    q.end = Math.max(need[k], 1.12 * l.end + 2); w.to(q.end);
-    for (const p of w.path) reach = Math.max(reach, Math.hypot(...ball.param(p)) + w2 + 1);
+    const w = walker(ball, k, 0.5), aft = q.free ? walker(ball, k, 0.5, true) : null, l = aft ? layoutFree(w, aft, k, guess) : layout(w, k, guess);
+    l.arcs.forEach((a) => guess.push(a < 0 ? aft.at(-a) : w.at(a)));
+    q.end = Math.max(need[k][1], 1.12 * l.end + 2); w.to(q.end);
+    if (aft) { q.begin = Math.max(need[k][0], 2 - 1.12 * l.begin); aft.to(q.begin); }
+    for (const p of aft ? [...w.path, ...aft.path] : w.path) reach = Math.max(reach, Math.hypot(...ball.param(p)) + w2 + 1);
   });
   if (many) for (const c of parts) reach = Math.max(reach, Math.hypot(...ball.param(c.point)) + c.radius + 2);
   if (reach > 2.2 * R) throw new Error('the components are too far apart around the head to share one surface; move them closer');
@@ -421,7 +469,7 @@ function conformOnce(cast, components, options, grow, need) {
   const margin = 3 * P.smooth;
   const near = new Uint8Array(n * n), outside = new Float64Array(n * n).fill(Infinity);
   const rhoOf = parts.map((c) => len(sub(c.point, C)));             // distance of each component from the sphere's centre
-  const legs = dirs.map((e) => ({ e, from: unit(sub(e.o, C)) }));
+  const legs = dirs.map((e) => ({ e, from: unit(sub(e.o, C)), rho: len(sub(e.o, C)) }));
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     const k = i * n + j, u = patch.dir((i - m) * h, (j - m) * h);
     // near: worth sampling. outside: distance beyond the footprint, for calming the surface where nothing lies.
@@ -431,11 +479,12 @@ function conformOnce(cast, components, options, grow, need) {
       if (r < margin) near[k] = 1;
       outside[k] = Math.min(outside[k], r);
     });
-    for (const { e, from } of legs) {
-      const v = sub(mad(C, u, rhoOf[e.part]), e.o), r = rhoOf[e.part] * Math.acos(Math.max(-1, Math.min(1, dot(u, from))));
+    for (const { e, from, rho } of legs) {
+      const v = sub(mad(C, u, rho), e.o), r = rho * Math.acos(Math.max(-1, Math.min(1, dot(u, from))));
       const x = dot(v, e.d), y = Math.abs(dot(v, e.s));
-      if (y < w2 + margin && x > 0 && r < e.end * 1.1 + w2 + margin) near[k] = 1;
-      outside[k] = Math.min(outside[k], Math.hypot(Math.max(0, y - w2), Math.max(0, r - e.end - w2, -x)));
+      const long = e.free && x < 0 ? e.begin : e.end;
+      if (y < w2 + margin && (e.free || x > 0) && r < long * 1.1 + w2 + margin) near[k] = 1;
+      outside[k] = Math.min(outside[k], Math.hypot(Math.max(0, y - w2), Math.max(0, r - long - w2, e.free ? 0 : -x)));
     }
   }
 
@@ -443,9 +492,9 @@ function conformOnce(cast, components, options, grow, need) {
   const raw = new Float64Array(n * n).fill(R), state = new Uint8Array(n * n); // 1 bone, 2 bridged, 3 waiting
   const order = [], round = [-n - 1, -n, -n + 1, -1, 1, n - 1, n, n + 1];
   const inside = (k) => { const i = Math.floor(k / n), j = k % n; return i > 0 && j > 0 && i < n - 1 && j < n - 1; };
-  parts.forEach((c, q) => {
+  stands.forEach((c) => {
     const [a, b] = patch.param(c.point), k = (Math.round(a / h) + m) * n + Math.round(b / h) + m;
-    if (inside(k) && !state[k]) { state[k] = 3; raw[k] = rhoOf[q]; order.push(k); }
+    if (inside(k) && !state[k]) { state[k] = 3; raw[k] = len(sub(c.point, C)); order.push(k); }
   });
   const seeds = order.length;
   for (let t = 0; t < order.length; t++) {
@@ -505,18 +554,26 @@ function conformOnce(cast, components, options, grow, need) {
     c.centreHeight = cast(mad(c.base, c.axis, c.height), mul(c.axis, -1), c.height + c.radius + 8);
   }
   const taken = [];
-  const outFeet = dirs.map((q, fi) => {
-    const { f, d, s, label, part, axis, r0 } = q, w = walker(patch, fi, 0.2), { arcs: got, end, blockedBy } = layout(w, fi, taken);
-    const normalAt = (q) => patch.normal(...patch.param(q));
+  const outFeet = dirs.map((q, fi) => {        // the components' feet, then the free straps
+    const { f, d, s, label, part, axis, r0, want, free } = q, w = walker(patch, fi, 0.2), aft = free ? walker(patch, fi, 0.2, true) : null;
+    const { arcs: got, kept, begin, end, blockedBy, off } = free ? layoutFree(w, aft, fi, taken) : layout(w, fi, taken);
+    const normalAt = (q) => patch.normal(...patch.param(q)), spot = (arc) => (arc < 0 ? aft.at(-arc) : w.at(arc));
     const holes = got.map((arc, i) => {
-      const q = w.at(arc), nn = normalAt(q);
-      return { point: q, normal: nn, arc, moved: arc - arcs[fi][i], ...holeChecks(q, nn) };
+      const q = spot(arc), nn = normalAt(q);
+      return { point: q, normal: nn, arc, moved: arc - want[kept ? kept[i] : i], ...holeChecks(q, nn) };
     });
     holes.forEach((o) => taken.push(o.point));
+    const lost = want.length - holes.length;
+    if (free) {
+      const startCentre = spot(begin), endCentre = spot(end), along = (x, long) => x.path.slice(0, Math.floor(Math.max(0, long) / x.ds + 1e-9) + 1);
+      const mid = [...along(aft, -begin).slice(1).reverse(), ...along(w, end)];
+      return { label, part, point: w.path[0], origin: startCentre, axis, angle: f.angle, dir: d, side: s, startCentre, startAxis: unit(reject(normalAt(startCentre), s)), endCentre, endAxis: unit(reject(normalAt(endCentre), s)),
+        startArc: begin, endArc: end, holes, profile: [startCentre, ...mid, endCentre], blockedBy, lost, off };
+    }
     const endCentre = w.at(end);
     const endAxis = unit(reject(normalAt(endCentre), s));   // keeps the round end tangent to the sides
     const profile = [...w.path.slice(0, Math.floor(end / w.ds + 1e-9) + 1), endCentre];
-    return { label, part, origin: w.path[0], axis, startRadius: r0, angle: f.angle, dir: d, side: s, endCentre, endAxis, endArc: end, holes, profile, blockedBy };
+    return { label, part, origin: w.path[0], axis, startRadius: r0, angle: f.angle, dir: d, side: s, endCentre, endAxis, endArc: end, holes, profile, blockedBy, lost };
   });
 
   function holeChecks(q, nn) {
@@ -579,6 +636,8 @@ function conformOnce(cast, components, options, grow, need) {
 
   // Fit report over the actual footprint
   const stat = () => ({ n: 0, covered: 0, bridged: 0, maxGap: 0, sumGap: 0, penetration: 0, stretch: 1 });
+  const nodeOf = (f, k) => (f.part < 0 ? parts.length + k - outFeet.findIndex((x) => x.part < 0) : f.part), nodes = parts.length + straps.length;       // who is joined to whom: components, then free straps
+  const node = outFeet.map(nodeOf), beyond = (p, centre, axis, f, way) => { const ex = cross(f.side, axis); return dot(sub(p, centre), ex) * Math.sign(dot(ex, f.dir)) * way; };       // how far past the middle of a round end
   const perFoot = outFeet.map(stat), perPart = parts.map(stat);
   // which bodies share how much of the skull: decides whether everything is joined up
   const links = new Map(), link = (a, b) => links.set(`${a}|${b}`, (links.get(`${a}|${b}`) ?? 0) + h * h);
@@ -587,11 +646,11 @@ function conformOnce(cast, components, options, grow, need) {
     const p = bottom[i * g + j], on = [], owners = new Set();
     // The sampled area can reach round to the far side of the head: only count what is near in height too.
     outFeet.forEach((f, k) => {
-      const rel = sub(p, f.origin), e = sub(p, f.endCentre), v = dot(rel, f.side), ex = cross(f.side, f.endAxis);
-      const x = dot(e, ex) * Math.sign(dot(ex, f.dir));
+      const rel = sub(p, f.origin), e = sub(p, f.endCentre), v = dot(rel, f.side), x = beyond(p, f.endCentre, f.endAxis, f, 1);
       const z = dot(e, f.endAxis), z0 = dot(sub(f.origin, f.endCentre), f.endAxis);
       if (z < Math.min(0, z0) - 15 || z > Math.max(0, z0) + 15) return;
-      if (Math.abs(v) <= w2 && dot(rel, f.dir) > 0 && (x <= 0 || Math.hypot(x, v) <= w2)) { on.push(perFoot[k]); owners.add(f.part); }
+      if (f.startCentre) { const y = beyond(p, f.startCentre, f.startAxis, f, -1); if (y > 0 && Math.hypot(y, v) > w2) return; } else if (!(dot(rel, f.dir) > 0)) return;
+      if (Math.abs(v) <= w2 && (x <= 0 || Math.hypot(x, v) <= w2)) { on.push(perFoot[k]); owners.add(node[k]); }
     });
     const touching = [], open = [];
     parts.forEach((c, k) => {
@@ -639,20 +698,20 @@ function conformOnce(cast, components, options, grow, need) {
     const got = new Set([start]);
     for (let again = true; again;) {
       again = false;
-      parts.forEach((_, k) => { if (!got.has(k) && [...got].some((j) => area(j, k) > 3)) { got.add(k); again = true; } });
+      for (let k = 0; k < nodes; k++) { if (!got.has(k) && [...got].some((j) => area(j, k) > 3)) { got.add(k); again = true; } }
     }
     return got;
   };
   // Which piece the others are described against: the first post's, else the first component's.
   const first = Math.max(0, parts.findIndex(isPost)), joined = reachable(first);
-  const pieces = new Set(parts.map((_, k) => Math.min(...reachable(k)))).size;
-  const main = parts[first].label;
+  const pieces = new Set(Array.from({ length: nodes }, (_, k) => Math.min(...reachable(k)))).size;
+  const main = parts[first]?.label, screwed = (group) => outFeet.some((f, i) => group.has(node[i]) && f.holes.length);
   parts.forEach((c, k) => {
     c.attached = joined.has(k);
     if (c.overhang) warnings.push(`${c.label}: cannot be built here, its wall runs past the edge of the skull; move or tilt it`);
-    const group = reachable(k), held = outFeet.some((f) => group.has(f.part) && f.holes.length);
+    const group = reachable(k), held = screwed(group), own = outFeet.some((f) => f.part === k && f.holes.length);
     if (!c.attached) {
-      held ? notes.push(`${c.label}: separate from ${main}, held by its own straps`)
+      held ? notes.push(`${c.label}: separate from ${main}, held by ${own ? 'its own' : 'other'} straps`)
         : warnings.push(`${c.label}: not joined to ${main}; move it onto a strap, or give it straps of its own`);
     } else if (!held) warnings.push(`${c.label}: no screws hold it; give it straps, or move it onto the strap of another component`);
     for (const t of postCut[k]) warnings.push(`${c.label}: its opening cuts into ${t}`);
@@ -663,6 +722,7 @@ function conformOnce(cast, components, options, grow, need) {
     if (c.fit.bridgedFraction > 0.02) warnings.push(`${c.label}: ${(100 * c.fit.bridgedFraction).toFixed(0)}% has no bone close beneath it`);
     if (c.fit.maxGap > 1) warnings.push(`${c.label}: gap of up to ${c.fit.maxGap.toFixed(1)} mm to the bone`);
   });
+  outFeet.forEach((f, i) => { if (f.part < 0) { f.joined = reachable(node[i]).size > 1; if (!screwed(reachable(node[i]))) warnings.push(`${f.label}: no screws hold it`); } });
   function roomAbove(c, k) {
     // room above it for what is mounted later
     const above = (p, r) => { const v = sub(p, c.base), z = dot(v, c.axis); return z > c.height - 0.5 && z < c.height + 15 ? c.radius + r - len(reject(v, c.axis)) : -1; };
@@ -680,10 +740,12 @@ function conformOnce(cast, components, options, grow, need) {
     });
   }
   outFeet.forEach((f, i) => {
-    const lost = arcs[i].length - f.holes.length;
-    if (lost) warnings.push(`${f.label}: no room for ${lost} of its ${arcs[i].length} screws`);
+    const all = f.lost + f.holes.length;
+    if (f.off) warnings.push(`${f.label}: runs past the edge of the head; move or shorten it`);
+    else if (f.lost && f.part < 0) notes.push(`${f.label}: ${f.holes.length} of its ${all} screws fit, the rest would be under or too close to ${f.blockedBy.join(' and ') || 'its neighbours'}`);
+    else if (f.lost) warnings.push(`${f.label}: no room for ${f.lost} of its ${all} screws`);
     const m = f.holes.map((o, j) => (Math.abs(o.moved) > 0.05 ? `${j + 1} by ${o.moved > 0 ? '+' : '−'}${Math.abs(o.moved).toFixed(1)}` : null)).filter(Boolean);
-    if (m.length) notes.push(`${f.label}: moved hole ${m.join(', ')} mm to clear ${f.blockedBy.join(' and ') || 'its own wall'}`);
+    if (m.length) notes.push(`${f.label}: moved hole ${m.join(', ')} mm to clear ${f.blockedBy.join(' and ') || (f.part < 0 ? 'its neighbours' : 'its own wall')}`);
   });
   outFeet.forEach((f, i) => f.holes.forEach((o, j) => {
     const id = `${f.label} hole ${j + 1}`;
@@ -718,9 +780,9 @@ function conformOnce(cast, components, options, grow, need) {
 
   const design = {
     version: 2, units: 'mm', params: P, patch: { nu: g, nv: g, spacing: h, bottom, top },
-    components: parts, feet: outFeet, pieces, notes, baseRadius: R, warnings,
+    components: parts, feet: outFeet.filter((f) => f.part >= 0), straps: outFeet.filter((f) => f.part < 0).map(({ part, ...f }) => f), pieces, notes, baseRadius: R, warnings,
   };
   Object.defineProperty(design, 'surface', { value: patch });   // for the preview; not saved
-  Object.defineProperty(design, 'sampled', { value: dirs.map((q) => q.end) });   // how far each foot was fitted to bone
+  Object.defineProperty(design, 'sampled', { value: dirs.map((q) => [q.begin ?? 0, q.end]) });   // how far each foot was fitted to bone
   return design;
 }
