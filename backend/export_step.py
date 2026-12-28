@@ -58,16 +58,17 @@ def fit_surface(grid, spacing):
     return Geom_BSplineSurface(poles, ku, kv, mu, mv, 3, 3), float(err)
 
 
-def slab(bottom, top):
-    """Closed solid between two B-spline surfaces with ruled sides."""
-    faces = [BRepBuilderAPI_MakeFace(s, 1e-6).Face() for s in (bottom, top)]
+def slab(bottom, top, part=None):
+    """Closed solid between two B-spline surfaces with ruled sides. part: only this (u0, u1, v0, v1) of them."""
+    part = part or bottom.Bounds()
+    faces = [BRepBuilderAPI_MakeFace(s, *part, 1e-6).Face() for s in (bottom, top)]
     sew = BRepBuilderAPI_Sewing(1e-4)
     for f in faces:
         sew.Add(f)
     for iso in ('UIso', 'VIso'):
-        lo, hi = bottom.Bounds()[:2] if iso == 'UIso' else bottom.Bounds()[2:]
-        for t in (lo, hi):
-            a, b = (BRepBuilderAPI_MakeEdge(getattr(s, iso)(t)).Edge() for s in (bottom, top))
+        ends, along = (part[:2], part[2:]) if iso == 'UIso' else (part[2:], part[:2])
+        for t in ends:
+            a, b = (BRepBuilderAPI_MakeEdge(getattr(s, iso)(t), *along).Edge() for s in (bottom, top))
             sew.Add(BRepFill.Face_s(a, b))
     sew.Perform()
     shell = TopoDS.Shell_s(sew.SewedShape())
@@ -156,6 +157,31 @@ def cut_hole(body, h, P, name):
     raise RuntimeError(f'{name}: could not cut a clean hole ({flat:.1f} mm3 expected; {"; ".join(sorted(set(seen)))})')
 
 
+def cut_holes(body, d):
+    """All screw holes in one go, which is many times faster, each of them measured; if any is wrong, one by one."""
+    P, todo = d['params'], [(h, f"{f['label']} hole {j + 1}") for f in all_straps(d) for j, h in enumerate(f['holes'])]
+    if len(todo) > 1:
+        r, R, T = P['holeDiameter'] / 2, P['csinkDiameter'] / 2, P['footThickness']
+        depth = (R - r) / math.tan(math.radians(P['csinkAngle'] / 2))
+        flat = math.pi * (r * r * (T - depth) + depth * (R * R + R * r + r * r) / 3)
+        n0, v0 = len(body.Solids()), body.Volume()
+        try:
+            out = body.cut(*[hole_tool(h, P) for h, _ in todo])
+            s = sorted(out.Solids(), key=lambda q: -q.Volume())
+            gone = v0 - sum(q.Volume() for q in s)
+            if (len(s) >= n0 and sum(q.Volume() for q in s[n0:]) < 1.0 and all(q.isValid() for q in s[:n0])
+                    and abs(gone - flat * len(todo)) < (flat + 15) * len(todo) and all(hole_is_open(out, h, P) for h, _ in todo)):
+                return s[0] if n0 == 1 else cq.Compound.makeCompound(s[:n0])
+            why = f'{len(s)} solids, {gone:.1f} mm3 removed'
+        except Exception as e:
+            why = str(e)
+        if VERBOSE:
+            print(f'  holes all at once: {why}', flush=True)
+    for h, name in todo:
+        body = cut_hole(body, h, P, name)
+    return body
+
+
 def tidy(shape):
     """Merge faces that lie on one surface. Cosmetic, and occasionally breaks a good solid."""
     out = shape.clean()
@@ -224,15 +250,15 @@ def build_once(d, post, post_step, merge):
         a, b = (stadium(h, start(h, d), P['footWidth'] / 2, tail(h, d)) for h in halves(f))
         shape = sheet.intersect(one_solid(tidy(a.fuse(b)), f"{f['label']} outline"))       # one outline, so no seam across the strap
         body = join(one_solid(shape, f['label']), f['label'])
-    for c in posts(d):
-        met = straps_under(d, c)
-        if met and P['filletRadius'] > 0:
-            body, r = collar(body, d, c, met, sheet, bottom, merge, post == 'fused' and not post_step)
-            info['fillet'] = min(info['fillet'], r)
+    todo = [c for c in d['components'] if P['filletRadius'] > 0 and straps_at(d, c)]
+    before = misplaced_material(body, d) if todo else 0
+    for c in todo:
+        body, r = collars(body, d, c, bottom, top, merge, post == 'fused' and not post_step, before)
+        info['fillet'] = min(info['fillet'], r)
+        if r < P['filletRadius']:
+            info.setdefault('notes', []).append(f"{c['label']}: fillet of {r:.2f} mm instead of {P['filletRadius']:g} mm on some of its straps")
     # After all straps are joined, so that a crossing foot cannot fill a hole in again
-    for f in all_straps(d):
-        for j, h in enumerate(f['holes']):
-            body = cut_hole(body, h, P, f"{f['label']} hole {j + 1}")
+    body = cut_holes(body, d)
     if others(d):
         body = add_parts(body, d, bottom, g, merge)
     if body is None:
@@ -307,61 +333,96 @@ def post_piece(d, c, sheet, bottom, post, post_step, merge):
     return one_solid(body, c['label']), r, len(why) + 1
 
 
-def straps_under(d, c):
-    """Outlines of straps that are not the post's own but run into its hub."""
+def straps_at(d, c):
+    """Outlines of the straps that run into a component and have no fillet there yet: a post's own are made with one."""
     b, a, _, _ = frame(c)
 
     def meets(f):
         if not f.get('profile'):                     # not in old files
-            return False
+            return f.get('part') is not None and d['components'][f['part']] is c
         q = np.array(f['profile'], float) - b
         z = q @ a
         return bool(((np.linalg.norm(q - np.outer(z, a), axis=1) < c['radius'] + d['params']['footWidth'] / 2) & (np.abs(z) < c['radius'] + 8)).any())
-    own = feet_of(d, c)
+    own = feet_of(d, c) if c['type'] == 'post' else []
     return [o for f in all_straps(d) if not any(f is q for q in own) and meets(f) for o in (halves(f) if 'startCentre' in f else [f])]
 
 
-def collar(body, d, c, met, sheet, bottom, merge, disc):
-    """The fillet between a post and straps that are not its own: a ring cut from the same filleted hub and slab
-    as in post_piece. disc: does the hub carry the post's own disc? Returns the body and the radius; the body as it was, and 0, if no try gives a sound solid."""
-    P, (b, A, _, _) = d['params'], frame(c)
-    hubR, low, top = c['radius'], sunk(d, c), c['height'] + (BASE_H if disc and abs(c['radius'] - BASE_R) < 1e-6 else 0)
-    above = above_near(bottom, d['patch'], b, A, hubR, 30)
-    before, n = misplaced_material(body, d), len(body.Solids())
-    most = 3 * math.pi * P['filletRadius'] ** 2 * (hubR + P['filletRadius'])         # several times what a full ring takes; more is a failed boolean
+def collars(body, d, c, bottom, top, merge, disc, before):
+    """The fillets between a component and the straps that run into it: a ring cut from the filleted joint of its
+    outer cylinder and the slab. disc: do posts carry their own disc on the hub?
+    before: how many material test lines are wrong already. Returns the body and the smallest radius."""
+    P, (b, A, _, _), met = d['params'], frame(c), straps_at(d, c)
+    R, is_post = c['radius'], c['type'] == 'post'
+    low = sunk(d, c) if is_post else c['drop'] + 1.5
+    high = c['height'] + (BASE_H if is_post and disc and abs(R - BASE_R) < 1e-6 else 0)
+    reach = R + 3 * P['filletRadius']
+    if not is_post:                              # its wall is added later: here only as high as the fillet needs
+        q = np.array(d['patch']['top'], float) - b
+        z = q @ A
+        ring = np.abs(np.linalg.norm(q - np.outer(z, A), axis=1) - R) < 1
+        high = min(high, float(z[ring & (z > -R - 8)].max()) + 1.5 * P['filletRadius'] + 0.3)
+    above, plate = above_near(bottom, d['patch'], b, A, R, high + low + 25), slab(bottom, top, patch_near(d['patch'], b, A, reach + 3))
+    n = len(body.Solids())
+    # Several times what a full ring takes, and for a chamber the strip of wall that comes with it; more is a failed boolean.
+    most = 3 * math.pi * P['filletRadius'] ** 2 * (R + P['filletRadius']) + (0 if is_post else 2 * math.pi * R * (high + low))
+
+    def add(to, pieces):
+        out = merge(to.fuse(*pieces))
+        gain, wrong = out.Volume() - to.Volume(), None
+        if len(out.Solids()) > n or not all(q.isValid() for q in out.Solids()) or not -0.01 < gain < most:
+            wrong = f'{len(out.Solids())} solids, {gain:.2f} mm3 added'
+        elif misplaced_material(out, d) > before:
+            wrong = 'material test lines wrong'
+        if wrong:
+            raise RuntimeError(wrong)
+        return out
+
+    left, least = list(met), P['filletRadius']
     for seam in seam_directions(met, c):
         try:
-            core = one_solid(cylinder(b - low * A, A, hubR, top + low, seam).intersect(above), 'hub')
-            whole = one_solid(merge(core.fuse(sheet)), 'hub + slab')
-            whole, r = fillet(whole, P['filletRadius'], junction_edges(whole, b, A, hubR, top), b, A, hubR)
+            core = one_solid(cylinder(b - low * A, A, R, high + low, seam).intersect(above), 'hub')
+            whole = one_solid(merge(core.fuse(plate)), 'hub + slab')
+            whole, r = fillet(whole, P['filletRadius'], junction_edges(whole, b, A, R, high), b, A, R)
             if not r:
-                continue
-            near_hub = cylinder(b - (low + 3) * A, A, hubR + 3 * r, top + low + 3, seam)
-            out = body
-            for f in met:
-                piece = whole.intersect(stadium(f, start(f, d), P['footWidth'] / 2, tail(f, d))).intersect(near_hub)
-                if piece.Solids():
-                    out = out.fuse(piece)
-            out = merge(out)
-            if len(out.Solids()) == n and all(q.isValid() for q in out.Solids()) and 0 < out.Volume() - body.Volume() < most and misplaced_material(out, d) <= before:
-                return out, r
-            why = f'{len(out.Solids())} solids, {out.Volume() - body.Volume():.2f} mm3 added'
+                raise RuntimeError('no fillet')
+            ring = whole.intersect(cylinder(b - (low + 3) * A, A, R + 3 * r, high + low + 3, seam))
+            if not is_post:
+                ring = ring.cut(cylinder(b - (low + 3) * A, A, R - 0.7, high + low + 4, seam))
+            pieces = [(f, ring.intersect(stadium(f, start(f, d), P['footWidth'] / 2, tail(f, d)))) for f in left]
         except Exception as e:
-            why = str(e)
-        if VERBOSE:
-            print(f"  {c['label']}, fillet on other straps: {why}", flush=True)
+            if VERBOSE:
+                print(f"  {c['label']}, fillet: {e}", flush=True)
+            continue
+        pieces = [(f, q) for f, q in pieces if q.Solids()]
+        left = [f for f, _ in pieces]
+        # All at once; if that fails, one by one, so that one difficult strap does not cost the others theirs.
+        for some in [pieces] + ([[q] for q in pieces] if len(pieces) > 1 else []):
+            if not some or not all(any(f is k for k in left) for f, _ in some):
+                continue
+            try:
+                body = add(body, [q for _, q in some])
+                left, least = [k for k in left if not any(k is f for f, _ in some)], min(least, r)
+            except Exception as e:
+                if VERBOSE:
+                    print(f"  {c['label']}, fillet on {', '.join(f['label'] for f, _ in some)}: {e}", flush=True)
+        if not left:
+            return body, least
     return body, 0.0
+
+
+def patch_near(g, b, a, radius):
+    """The (u0, u1, v0, v1) of the shared surfaces close to an axis."""
+    B = np.array(g['bottom'], float).reshape(g['nu'], g['nv'], 3) - b
+    z = B @ a
+    i, j = np.where((np.linalg.norm(B - z[..., None] * a, axis=2) < radius + 2) & (z > -radius - 8))
+    h = g['spacing']
+    return max(i.min() - 1, 0) * h, min(i.max() + 1, g['nu'] - 1) * h, max(j.min() - 1, 0) * h, min(j.max() + 1, g['nv'] - 1) * h
 
 
 def above_near(bottom, g, b, a, radius, height):
     """Everything above the underside close to an axis. Only that piece of the surface is used: seen
     along the axis, the whole sheet can fold over where the head curves away."""
-    B = np.array(g['bottom'], float).reshape(g['nu'], g['nv'], 3) - b
-    z = B @ a
-    i, j = np.where((np.linalg.norm(B - z[..., None] * a, axis=2) < radius + 2) & (z > -radius - 8))
-    h = g['spacing']
-    u0, u1, v0, v1 = max(i.min() - 1, 0) * h, min(i.max() + 1, g['nu'] - 1) * h, max(j.min() - 1, 0) * h, min(j.max() + 1, g['nv'] - 1) * h
-    face = BRepBuilderAPI_MakeFace(bottom, u0, u1, v0, v1, 1e-6).Face()
+    face = BRepBuilderAPI_MakeFace(bottom, *patch_near(g, b, a, radius), 1e-6).Face()
     return cq.Solid(TopoDS.Solid_s(BRepPrimAPI_MakePrism(face, V(a * height).wrapped).Shape()))
 
 
@@ -460,7 +521,7 @@ def test_nodes(d):
     P = d['params']
     B, U = (np.array(d['patch'][k], float) for k in ('bottom', 'top'))
     w = P['footWidth'] / 2
-    hidden = near(others(d), B, 0.5) | near(others(d), U, 0.5) | near(posts(d), B, P['filletRadius'] + 0.3)
+    hidden = near(others(d), U, 0.5) | near(d['components'], B, 1.7 * P['filletRadius'] + 0.3)       # a fillet reaches further where a wall leans
     rng, inside, best = np.random.default_rng(0), [], np.full(len(B), -np.inf)
     for f in outlines(d):
         D, s, e, ax = (np.array(f[k], float) for k in ('dir', 'side', 'endCentre', 'endAxis'))
@@ -506,7 +567,9 @@ def misplaced_material(body, d, skip_holes=False):
         rest = [o for o in d['components'] if o is not k]
         for t in np.arange(0, 2 * np.pi, np.pi / 45):
             p = c + (k['radius'] + 0.12) * (math.cos(t) * X + math.sin(t) * Y)
-            if (all((p - start(f, d)) @ np.array(f['dir']) < 0 or abs((p - start(f, d)) @ np.array(f['side'])) > w for f in outlines(d))
+            up = p + np.outer([-3, 0, T + P['filletRadius'] + 1], A)              # a line can lean over a strap that is not the post's own
+            if (all(((up - start(f, d)) @ np.array(f['dir'])).max() < 0 or np.ptp(np.sign((up - start(f, d)) @ np.array(f['side']))) == 0
+                    and np.abs((up - start(f, d)) @ np.array(f['side'])).min() > w for f in outlines(d))
                     and not near(rest, np.array([p + z * A for z in (-3, 0, k['height'])]), P['filletRadius'] + 0.5).any()):
                 beside.append((p, A))
     return bad + sum(bool(x) for x in crossings(body, beside, -6, P['hubHeight'] - 0.05))
@@ -564,8 +627,8 @@ def main():
     cq.exporters.export(cq.Workplane(obj=body), a.out)
     print(f"{a.out}: volume {body.Volume():.1f} mm3, {len(body.Faces())} faces, "
           f"surface fit error {info['fit_error'] * 1000:.1f} um, fillet {info['fillet']:.2f} mm, {max(1, info['attempts'])} attempt(s)")
-    if info['fillet'] < d['params']['filletRadius']:
-        print(f"WARNING fillet reduced from {d['params']['filletRadius']} mm to {info['fillet']:.2f} mm")
+    for t in info.get('notes') or ([f"fillet reduced from {d['params']['filletRadius']} mm to {info['fillet']:.2f} mm"] if info['fillet'] < d['params']['filletRadius'] else []):
+        print(f'WARNING {t}')
 
 
 if __name__ == '__main__':

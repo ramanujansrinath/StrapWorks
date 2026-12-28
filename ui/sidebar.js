@@ -33,6 +33,11 @@ function number(name, get, set, { step = 1, min, blank = false, live: now = fals
     const v = i.value === '' ? undefined : Number(i.value);
     if (v === undefined || Number.isFinite(v)) { set(v); syncAll(); }
   };
+  // An empty field shows its default in grey: the arrows start from that, not from 0.
+  const fill = () => { if (i.value === '' && hint?.() != null) i.value = round(hint()); };
+  i.onpointerdown = (e) => { if (e.clientX > i.getBoundingClientRect().right - 22) fill(); };
+  i.onkeydown = (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') fill(); };
+  i.onblur = show;
   if (now) { i.oninput = () => { if (i.value !== '') read(); }; i.onchange = show; } else i.onchange = () => { read(); show(); };
   return i;
 }

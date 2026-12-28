@@ -246,7 +246,7 @@ function openPanel(name) {
   document.querySelectorAll('#tools [data-panel]').forEach((b) => b.setAttribute('aria-expanded', b.dataset.panel === name));
 }
 document.querySelectorAll('#tools [data-panel]').forEach((b) => { b.onclick = () => { closeMenu(); openPanel(panel === b.dataset.panel ? null : b.dataset.panel); }; });
-document.querySelectorAll('.panel .fold').forEach((b) => { b.onclick = () => { document.querySelector(`#tools [data-panel="${panel}"]`).focus(); openPanel(null); }; });
+document.querySelectorAll('.panel .fold').forEach((b) => { b.onclick = () => { (document.querySelector(`#tools [data-panel="${panel}"]`) ?? $('load')).focus(); openPanel(null); }; });
 const VIEWS = { top: [0, -0.001, 1], front: [0, -1, 0.15], side: [1, 0, 0.15] };
 const middle = () => { const c = [...state.components, ...state.straps]; return view.selected?.point ?? (c.length ? mul(c.reduce((a, q) => add(a, q.point), [0, 0, 0]), 1 / c.length) : mul(add(skull.min, skull.max), 0.5)); };
 document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { if (skull) look(VIEWS[b.dataset.view], 190, middle()); }; });
@@ -277,14 +277,14 @@ function setChecks(warnings, notes = []) {
 const DIMS = {
   hubDiameter: 'Headpost base diameter', hubHeight: 'Headpost base height',
   footThickness: 'Strap thickness', footWidth: 'Strap width', holeDiameter: 'Screw hole diameter', csinkDiameter: 'Countersink diameter',
-  csinkAngle: 'Countersink angle°', filletRadius: 'Fillet at headpost base', driverDiameter: 'Screwdriver diameter',
+  csinkAngle: 'Countersink angle°', filletRadius: 'Fillet where straps meet', driverDiameter: 'Screwdriver diameter',
   firstGap: 'First gap (default)', interHoleGap: 'Between holes (default)', minBone: 'Warn if bone is thinner than', gap: 'Clearance to bone', valleyRadius: 'Span valleys tighter than (radius)',
 };
 function paramTable() {
   $('params').replaceChildren(...Object.entries(DIMS).map(([k, name]) => {
     const row = document.createElement('div'); row.className = 'row';
     const l = document.createElement('label'), i = document.createElement('input');
-    l.textContent = name; l.htmlFor = i.id = `p-${k}`; Object.assign(i, { type: 'number', step: 'any', value: P()[k] });
+    l.textContent = name; l.htmlFor = i.id = `p-${k}`; Object.assign(i, { type: 'number', step: { csinkAngle: 5, gap: 0.05, minBone: 0.5, valleyRadius: 0.5 }[k] ?? 0.1, value: P()[k] });
     i.onchange = () => {
       const v = Number(i.value), zero = ['gap', 'filletRadius', 'minBone'].includes(k);
       const trial = { ...P(), [k]: v };
@@ -304,7 +304,7 @@ function paramTable() {
 }
 
 function message(t) { $('busy').hidden = !t; $('busy').textContent = t ?? ''; }
-function fileNote(t) { $('fileNote').textContent = t ?? ''; if (t) openPanel('open'); }
+function fileNote(t) { $('fileNote').textContent = t ?? ''; if (t) openPanel('load'); }
 
 // ---------- skull ----------
 /** fresh: start with one headpost in the middle. Changing only the units scales the design along with the skull. */
@@ -319,7 +319,7 @@ function useSkull(bytes, info, fresh = true) {
       setBone(skull.geometry); startWorker(forWorker);
       const s = skull.max.map((v, i) => v - skull.min[i]), odd = Math.max(...s) > 400 || Math.max(...s) < 30;
       $('size').textContent = `${s.map((v) => v.toFixed(1)).join(' × ')} mm${odd ? ': that is not skull-sized. Check the file units.' : ''}`;
-      $('size').classList.toggle('alert', odd); if (odd) openPanel('open');
+      $('size').classList.toggle('alert', odd); if (odd) openPanel('skull');
       $('scale').value = [...$('scale').options].find((o) => Math.abs(o.value / info.scale - 1) < 1e-4)?.value ?? '1';
       const x = (skull.min[0] + skull.max[0]) / 2, y = (skull.min[1] + skull.max[1]) / 2, t = skull.cast([x, y, skull.max[2] + 10], [0, 0, -1]);
       const top = t === null ? null : [x, y, skull.max[2] + 10 - t];
@@ -379,7 +379,9 @@ $('save').onclick = async () => {
   $('save').disabled = false; $('save').textContent = 'Save design + STL';
   $('result').replaceChildren(p);
 };
-$('load').onclick = () => $('loadFile').click();
+$('load').onclick = $('loadAgain').onclick = () => { closeMenu(); $('loadFile').click(); };
+// one name for both files
+$('name').oninput = () => { $('stepName').value = $('name').value; }; $('stepName').oninput = () => { $('name').value = $('stepName').value; };
 $('loadFile').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
@@ -392,7 +394,7 @@ $('loadFile').onchange = async (e) => {
     } else if (Math.abs(j.skull.scale / skullInfo.scale - 1) > 1e-6) await useSkull(skullBytes, { ...skullInfo, scale: j.skull.scale }, false);
     for (const k of Object.keys(state)) state[k] = j[k];
     view.selected = view.hot = view.hotLeg = null; closeMenu(); forget(); fileNote(null);
-    $('name').value = f.name.replace(/(\.design)?\.json$/, '');
+    $('name').value = $('stepName').value = f.name.replace(/(\.design)?\.json$/, '');
     render(); paramTable(); paintMarks(); update();
     const first = state.components[0] ?? state.straps[0]; if (first) look(add(tilted(first.normal, first.tilt), [0.4, -0.8, 0]), 190, middle());
     openPanel(null);
@@ -400,9 +402,9 @@ $('loadFile').onchange = async (e) => {
 };
 let exporting = false;
 $('export').onclick = async () => {
-  exporting = true; $('export').disabled = true; $('tool-save').classList.add('working');
+  exporting = true; $('export').disabled = true; $('tool-step').classList.add('working');
   const t0 = Date.now(), tick = setInterval(() => { $('export').textContent = `Building and checking… ${Math.round((Date.now() - t0) / 1000)} s`; }, 500);
-  $('result').replaceChildren();
+  $('stepResult').replaceChildren();
   const out = document.createElement('div');
   try {
     const stuck = shown.warnings.filter((w) => /driver/.test(w));
@@ -416,8 +418,8 @@ $('export').onclick = async () => {
     if (r.ok && stuck.length) { const n = document.createElement('p'); n.className = 'note alert'; n.textContent = `Exported, but check these screws: ${stuck.join('; ')}.`; out.append(n); }
     const pre = document.createElement('pre'); pre.textContent = r.log.trim(); out.prepend(p); out.append(pre);
   } catch (x) { out.textContent = `Export failed: ${x.message}`; }
-  clearInterval(tick); exporting = false; $('export').disabled = !fits(); $('export').textContent = 'Export STEP'; $('tool-save').classList.remove('working');
-  $('result').replaceChildren(out);
+  clearInterval(tick); exporting = false; $('export').disabled = !fits(); $('export').textContent = 'Export STEP'; $('tool-step').classList.remove('working');
+  $('stepResult').replaceChildren(out);
 };
 
 // ---------- start ----------
@@ -427,7 +429,7 @@ window.designer = { state, view, checks, camera, controls, onScreen, get shown()
   try {
     const names = await (await fetch('/api/skulls')).json();
     names.forEach((n) => $('skulls').add(new Option(n, n)));
-    if (!names.length) { message('Open a skull STL to begin'); openPanel('open'); return; }
+    if (!names.length) { message('Import a skull STL to begin'); openPanel('skull'); return; }
     const first = names.find((n) => /skull/i.test(n)) ?? names[0];
     $('skulls').value = first; const b = await fetchSkull(first); await useSkull(b, { name: first, scale: guessScale(b) });
   } catch (e) { message(`Could not start: ${e.message}`); }

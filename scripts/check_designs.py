@@ -37,6 +37,8 @@ def step(tmp, name):
         log += r.stdout + r.stderr
         if r.returncode:
             return False, log
+    if 'WARNING fillet' in log or 'mm instead of' in log:
+        return False, 'a fillet is missing or too small: ' + log
     return True, f"{log.count(chr(10) + 'ok ')} checks"
 
 

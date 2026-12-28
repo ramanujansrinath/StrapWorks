@@ -7,6 +7,8 @@ Design titanium implants that conform to a skull, from a CT scan (STL). Place he
 - Adjustable height of headposts, chambers and pedestal bases
 - Import your own hardware (STEP), including your own post
 - Draw wires on the skull
+- Punch craniotomies through the skull, on or off for each one
+- Click the front or side view again to see the back or the other side
 
 ## Install
 
@@ -24,7 +26,7 @@ npm install
 npm start
 ```
 
-Opens http://localhost:8765. Load your skull with the folder button on the left, or put it in `reference/` to have it listed. Files are saved to `output/`.
+Opens http://localhost:8765. Load your skull with the skull button on the left, or put it in `reference/` to have it listed. Files are saved to `output/`.
 
 ## What you can customize
 
@@ -32,7 +34,7 @@ Opens http://localhost:8765. Load your skull with the folder button on the left,
 - **Their straps:** number, angle, screw holes, gap before the first hole, between holes and before the last
 - **Free-standing straps:** straight, anywhere on the skull; position, angle, screw holes, spacing. They join whatever they overlap
 - **Craniotomies and arrays:** circles and squares marked on the skull; size, turn. Only marks, nothing is checked against them
-- **Dimensions:** strap thickness and width, headpost base diameter and height, fillet
+- **Dimensions:** strap thickness and width, headpost base diameter and height, fillet where straps meet components
 - **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter. Defaults suit Synthes 2.7 mm cortex screws
 - **Fit:** clearance to bone, minimum bone thickness, how tight a valley to span
 

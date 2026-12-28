@@ -114,7 +114,7 @@ def main(design, step):
             z, (lo, hi) = (q - e) @ ax, height_range(f, o)
             ok &= (z > lo + 2) & (z < hi - 2) & (np.abs((q - o) @ side) < P['footWidth'] / 2 - 0.1) & ((q - e) @ x < 0)
         inside |= ok
-    inside &= ~near(parts, B, 0.5) & ~near(parts, U, 0.5) & ~near(posts(d), B, P['filletRadius'] + 0.5)
+    inside &= ~near(parts, U, 0.5) & ~near(d['components'], B, 1.7 * P['filletRadius'] + 0.5)
     inside &= np.linalg.norm(B[:, None] - H[None], axis=2).min(1) > P['csinkDiameter'] / 2 + 1.8   # cone can widen by 0.8
     pick = np.random.default_rng(0).permutation(np.where(inside)[0])[:100]
     th = [x[-1] - x[0] for i in pick for x in [crossings(s, B[i], U[i] - B[i], -1, 3)] if len(x) > 1]
