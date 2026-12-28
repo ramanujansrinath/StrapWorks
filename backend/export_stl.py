@@ -9,7 +9,7 @@ round the hub. For machining use the STEP file.
 import json, math, os, sys
 import numpy as np
 import manifold3d as m3
-from design import others, posts, read, start, sunk, tail, upgrade
+from design import halves, others, posts, read, screws, start, sunk, tail, upgrade
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 unit = lambda v: v / np.linalg.norm(v)  # noqa: E731
@@ -77,7 +77,8 @@ def build(d):
         return between(piece, piece + a * height)
 
     slab, shapes = between(low, high), []
-    for f in d['feet']:
+
+    def outline_of(f):
         o, back = start(f, d), tail(f, d)
         n, s, e, D = (np.array(f[k], float) for k in ('endAxis', 'side', 'endCentre', 'dir'))
         x = np.cross(s, n)
@@ -89,7 +90,12 @@ def build(d):
         outline = np.r_[np.c_[w * np.cos(t), w * np.sin(t)], [[-L, w], [-L, -w]]]
         y = np.cross(n, x)
         prism = m3.CrossSection([outline]).extrude(hi - lo).transform(np.c_[x, y, n, e + lo * n])
-        shapes.append((slab ^ prism).trim_by_plane(D, float(D @ (o - back * D))))
+        return prism.trim_by_plane(D, float(D @ (o - back * D)))
+
+    shapes += [slab ^ outline_of(f) for f in d['feet']]
+    for f in d.get('straps', []):
+        a, b = map(outline_of, halves(f))
+        shapes.append(slab ^ (a + b))
 
     if posts(d):
         m = json.load(open(os.path.join(ROOT, 'src', 'post-mesh.json')))
@@ -104,7 +110,7 @@ def build(d):
 
     r, R, k, up = P['holeDiameter'] / 2, P['csinkDiameter'] / 2, math.tan(math.radians(P['csinkAngle'] / 2)), 0.8
     drill = [(0, -3), (r, -3), (r, T - (R - r) / k), (R + up * k, T + up), (0, T + up)]
-    holes = [revolve(drill, h['point'], h['normal'], 64) for f in d['feet'] for h in f['holes']]
+    holes = [revolve(drill, h['point'], h['normal'], 64) for h in screws(d)]
     if holes:
         body -= m3.Manifold.batch_boolean(holes, m3.OpType.Add)
 

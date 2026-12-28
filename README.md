@@ -10,8 +10,6 @@ A modular version is in development:
 - Draw wires on the skull
 - Import other custom hardware (STEP files only)
 
-Known issue: designs with free-standing straps cannot be exported yet, neither as STEP nor as STL. Saving keeps them in the design file.
-
 Place posts, chambers, pedestal holders and custom hardware, then connect them with straps into one customized mount.
 
 ## Install

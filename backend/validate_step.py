@@ -6,7 +6,7 @@ Exits non-zero if any check fails.
 import sys
 import numpy as np
 import cadquery as cq
-from design import frame, near, others, posts, read, start
+from design import all_straps, frame, near, others, outlines, posts, read, screws, start
 from export_step import fit_surface, height_range, misplaced_material, misplaced_parts, placed_post
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from post import AXIS_HEIGHT
@@ -56,14 +56,15 @@ def main(design, step):
     s = solids[0] if len(solids) == 1 else shape
     heads = [(k, placed_post(k)) for k in posts(d)]
     solid_posts = sum(np.pi * k['radius'] ** 2 * k['height'] + q.Volume() for k, q in heads)
-    n = len(d['feet'])
+    n = len(all_straps(d))
     longest = sum(P['footWidth'] * (f['endArc'] if 'endArc' in f else f['holes'][-1]['arc']) + np.pi * P['footWidth'] ** 2 / 8 for f in d['feet'])
+    longest += sum(P['footWidth'] * (f['endArc'] - f['startArc']) + np.pi * P['footWidth'] ** 2 / 4 for f in d.get('straps', []))
     hi = solid_posts + 1.1 * P['footThickness'] * longest + 15 * n
     ring = [np.pi * (k['radius'] ** 2 - k['bore'] ** 2) for k in parts]
     hi += sum(r * (k['height'] + k['drop']) for r, k in zip(ring, parts))
     check('volume', 0.9 * solid_posts + 0.6 * sum(r * k['height'] for r, k in zip(ring, parts)) < s.Volume() < hi, f'{s.Volume():.0f} mm3 (upper bound {hi:.0f})')
 
-    holes = [h for f in d['feet'] for h in f['holes']]
+    holes = screws(d)
     wrong = misplaced_material(s, d, skip_holes=True)
     check('material', wrong == 0, f'{wrong} misplaced; every strap present, nothing between them or beside a headpost')
     if parts:
@@ -104,11 +105,11 @@ def main(design, step):
     # thickness: along the local normal, at grid nodes well inside a foot and away from screws
     B, U = (np.array(d['patch'][k]) for k in ('bottom', 'top'))
     H, inside = np.array([h['point'] for h in holes] or [[1e9] * 3]), np.zeros(len(B), bool)
-    for f in d['feet']:
+    for f in outlines(d):
         D, side, e, ax = (np.array(f[k]) for k in ('dir', 'side', 'endCentre', 'endAxis'))
         x = np.cross(side, ax); x *= np.sign(x @ D)
         o = start(f, d)
-        ok = (B - o) @ D > d['components'][f['part']]['radius'] + P['filletRadius'] + 0.5
+        ok = (B - o) @ D > (0 if f['part'] is None else d['components'][f['part']]['radius'] + P['filletRadius'] + 0.5)
         for q in (B, U):
             z, (lo, hi) = (q - e) @ ax, height_range(f, o)
             ok &= (z > lo + 2) & (z < hi - 2) & (np.abs((q - o) @ side) < P['footWidth'] / 2 - 0.1) & ((q - e) @ x < 0)
@@ -159,9 +160,9 @@ def main(design, step):
             low &= ~(near([k], v, 0.1) & ((v - b) @ a > 3))
         v = v[low]
         dist = skull_distance(d, v)
-        bridged = any(f['fit']['bridgedFraction'] > 0 for f in d['feet'] + d['components'])
-        warned = max(f['fit']['penetration'] for f in d['feet'] + d['components']) > 0.02
-        warned |= any(f['fit'].get('overhung', 0) > 1 for f in d['feet'] + d['components'])
+        bridged = any(f['fit']['bridgedFraction'] > 0 for f in all_straps(d) + d['components'])
+        warned = max(f['fit']['penetration'] for f in all_straps(d) + d['components']) > 0.02
+        warned |= any(f['fit'].get('overhung', 0) > 1 for f in all_straps(d) + d['components'])
         check('bone contact', dist.min() > -0.02 or warned, f'closest point {dist.min():+.3f} mm from bone over {len(v)} vertices'
               + (' (some of the skull is bridged)' if bridged else '') + (' (design warned of this)' if warned else ''))
     return 1 if bad else 0

@@ -4,7 +4,8 @@
 
 Plan: fit B-spline undersides/topsides to the shared grids and close them into an oversized slab.
 Every post: a hub trimmed by the same underside surface, its feet (slab cut to their outlines), a
-fillet, the post on top. Join those, then the feet of the other components, and cut the screw holes.
+fillet, the post on top. Join those, then the feet of the other components and the free straps, and cut
+the screw holes.
 Then add chambers and pedestal bases (trimmed by the same underside), and cut the chamber openings
 and angled screw holes through everything. Any number of each, also none.
 """
@@ -12,7 +13,7 @@ import argparse, math, sys, time
 import numpy as np
 import cadquery as cq
 from scipy.interpolate import BSpline
-from design import feet_of, frame, near, others, posts, read, start, sunk, tail
+from design import all_straps, feet_of, frame, halves, near, others, outlines, posts, read, screws, start, sunk, tail
 from post import BASE_H, BASE_R, make_post, make_shaft
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
                                 BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing)
@@ -219,8 +220,17 @@ def build_once(d, post, post_step, merge):
             continue
         shape = sheet.intersect(stadium(f, start(f, d), P['footWidth'] / 2, tail(f, d)))
         body = join(one_solid(shape, f['label']), f['label'])
-    # After all feet are joined, so that a crossing foot cannot fill a hole in again
-    for f in d['feet']:
+    for f in d.get('straps', []):
+        a, b = (stadium(h, start(h, d), P['footWidth'] / 2, tail(h, d)) for h in halves(f))
+        shape = sheet.intersect(one_solid(tidy(a.fuse(b)), f"{f['label']} outline"))       # one outline, so no seam across the strap
+        body = join(one_solid(shape, f['label']), f['label'])
+    for c in posts(d):
+        met = straps_under(d, c)
+        if met and P['filletRadius'] > 0:
+            body, r = collar(body, d, c, met, sheet, bottom, merge, post == 'fused' and not post_step)
+            info['fillet'] = min(info['fillet'], r)
+    # After all straps are joined, so that a crossing foot cannot fill a hole in again
+    for f in all_straps(d):
         for j, h in enumerate(f['holes']):
             body = cut_hole(body, h, P, f"{f['label']} hole {j + 1}")
     if others(d):
@@ -237,7 +247,7 @@ def post_piece(d, c, sheet, bottom, post, post_step, merge):
     """One post with its hub and feet: the solid, its fillet radius, and how many tries it took."""
     P, own, (b, A, X, _) = d['params'], feet_of(d, c), frame(c)
     hubR, low = c['radius'], sunk(d, c)
-    alone = {**d, 'feet': own}
+    alone = {**d, 'feet': own, 'straps': []}
     above = above_near(bottom, d['patch'], b, A, hubR, 30)
     outlines = [stadium(f, b, P['footWidth'] / 2, tail(f, d)) for f in own]
     plan = outlines[0] if own else None
@@ -295,6 +305,52 @@ def post_piece(d, c, sheet, bottom, post, post_step, merge):
     elif post == 'fused':
         body = merge(body.fuse(placed_post(c, make_shaft().val() if merged else None)))
     return one_solid(body, c['label']), r, len(why) + 1
+
+
+def straps_under(d, c):
+    """Outlines of straps that are not the post's own but run into its hub."""
+    b, a, _, _ = frame(c)
+
+    def meets(f):
+        if not f.get('profile'):                     # not in old files
+            return False
+        q = np.array(f['profile'], float) - b
+        z = q @ a
+        return bool(((np.linalg.norm(q - np.outer(z, a), axis=1) < c['radius'] + d['params']['footWidth'] / 2) & (np.abs(z) < c['radius'] + 8)).any())
+    own = feet_of(d, c)
+    return [o for f in all_straps(d) if not any(f is q for q in own) and meets(f) for o in (halves(f) if 'startCentre' in f else [f])]
+
+
+def collar(body, d, c, met, sheet, bottom, merge, disc):
+    """The fillet between a post and straps that are not its own: a ring cut from the same filleted hub and slab
+    as in post_piece. disc: does the hub carry the post's own disc? Returns the body and the radius; the body as it was, and 0, if no try gives a sound solid."""
+    P, (b, A, _, _) = d['params'], frame(c)
+    hubR, low, top = c['radius'], sunk(d, c), c['height'] + (BASE_H if disc and abs(c['radius'] - BASE_R) < 1e-6 else 0)
+    above = above_near(bottom, d['patch'], b, A, hubR, 30)
+    before, n = misplaced_material(body, d), len(body.Solids())
+    most = 3 * math.pi * P['filletRadius'] ** 2 * (hubR + P['filletRadius'])         # several times what a full ring takes; more is a failed boolean
+    for seam in seam_directions(met, c):
+        try:
+            core = one_solid(cylinder(b - low * A, A, hubR, top + low, seam).intersect(above), 'hub')
+            whole = one_solid(merge(core.fuse(sheet)), 'hub + slab')
+            whole, r = fillet(whole, P['filletRadius'], junction_edges(whole, b, A, hubR, top), b, A, hubR)
+            if not r:
+                continue
+            near_hub = cylinder(b - (low + 3) * A, A, hubR + 3 * r, top + low + 3, seam)
+            out = body
+            for f in met:
+                piece = whole.intersect(stadium(f, start(f, d), P['footWidth'] / 2, tail(f, d))).intersect(near_hub)
+                if piece.Solids():
+                    out = out.fuse(piece)
+            out = merge(out)
+            if len(out.Solids()) == n and all(q.isValid() for q in out.Solids()) and 0 < out.Volume() - body.Volume() < most and misplaced_material(out, d) <= before:
+                return out, r
+            why = f'{len(out.Solids())} solids, {out.Volume() - body.Volume():.2f} mm3 added'
+        except Exception as e:
+            why = str(e)
+        if VERBOSE:
+            print(f"  {c['label']}, fillet on other straps: {why}", flush=True)
+    return body, 0.0
 
 
 def above_near(bottom, g, b, a, radius, height):
@@ -406,7 +462,7 @@ def test_nodes(d):
     w = P['footWidth'] / 2
     hidden = near(others(d), B, 0.5) | near(others(d), U, 0.5) | near(posts(d), B, P['filletRadius'] + 0.3)
     rng, inside, best = np.random.default_rng(0), [], np.full(len(B), -np.inf)
-    for f in d['feet']:
+    for f in outlines(d):
         D, s, e, ax = (np.array(f[k], float) for k in ('dir', 'side', 'endCentre', 'endAxis'))
         x = np.cross(s, ax); x *= np.sign(x @ D)
         ms, o = [], start(f, d)
@@ -418,7 +474,7 @@ def test_nodes(d):
         inside.append(rng.permutation(np.where((np.minimum(*ms) > 0.35) & ~hidden)[0])[:40])
         best = np.maximum(best, np.maximum(*ms))
     out = np.where((best < -0.35) & (best > -1.5) & ~hidden)[0]
-    return np.concatenate(inside or [out[:0]]), rng.permutation(out)[:25 * len(d['feet'])]
+    return np.concatenate(inside or [out[:0]]), rng.permutation(out)[:25 * len(outlines(d))]
 
 
 def crossings(shape, lines, lo, hi):
@@ -438,7 +494,7 @@ def misplaced_material(body, d, skip_holes=False):
     B, U = (np.array(d['patch'][k], float) for k in ('bottom', 'top'))
     a, b = test_nodes(d)
     if skip_holes:
-        H = np.array([h['point'] for f in d['feet'] for h in f['holes']] or [[1e9] * 3])
+        H = np.array([h['point'] for h in screws(d)] or [[1e9] * 3])
         a = a[np.linalg.norm(B[a][:, None] - H[None], axis=2).min(1) > d['params']['csinkDiameter'] / 2 + 1.8]
     line = lambda k: [(B[i], U[i] - B[i]) for i in k]  # noqa: E731
     bad = sum(not x or abs(x[0]) > 0.05 or abs(x[-1] - T) > 0.05 for x in crossings(body, line(a), -1, T + 1))
@@ -450,7 +506,7 @@ def misplaced_material(body, d, skip_holes=False):
         rest = [o for o in d['components'] if o is not k]
         for t in np.arange(0, 2 * np.pi, np.pi / 45):
             p = c + (k['radius'] + 0.12) * (math.cos(t) * X + math.sin(t) * Y)
-            if (all((p - start(f, d)) @ np.array(f['dir']) < 0 or abs((p - start(f, d)) @ np.array(f['side'])) > w for f in d['feet'])
+            if (all((p - start(f, d)) @ np.array(f['dir']) < 0 or abs((p - start(f, d)) @ np.array(f['side'])) > w for f in outlines(d))
                     and not near(rest, np.array([p + z * A for z in (-3, 0, k['height'])]), P['filletRadius'] + 0.5).any()):
                 beside.append((p, A))
     return bad + sum(bool(x) for x in crossings(body, beside, -6, P['hubHeight'] - 0.05))

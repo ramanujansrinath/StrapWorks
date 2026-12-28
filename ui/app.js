@@ -271,7 +271,7 @@ function setChecks(warnings, notes = []) {
     const clear = f.holes.map((h) => h.driverClearance).filter((x) => x != null);
     return make('tr', {}, ...[capital(f.label), f.fit.maxGap.toFixed(2), f.holes.map((h) => f1(h.boneThickness)).join(', ') || '–', clear.length ? f1(Math.min(...clear)) : '–'].map((textContent) => make('td', { textContent })));
   }));
-  $('export').disabled = exporting || !fits() || state.straps.length > 0; $('noExport').hidden = !state.straps.length;
+  $('export').disabled = exporting || !fits();
   syncAll();
 }
 const DIMS = {
@@ -416,7 +416,7 @@ $('export').onclick = async () => {
     if (r.ok && stuck.length) { const n = document.createElement('p'); n.className = 'note alert'; n.textContent = `Exported, but check these screws: ${stuck.join('; ')}.`; out.append(n); }
     const pre = document.createElement('pre'); pre.textContent = r.log.trim(); out.prepend(p); out.append(pre);
   } catch (x) { out.textContent = `Export failed: ${x.message}`; }
-  clearInterval(tick); exporting = false; $('export').disabled = !fits() || state.straps.length > 0; $('export').textContent = 'Export STEP'; $('tool-save').classList.remove('working');
+  clearInterval(tick); exporting = false; $('export').disabled = !fits(); $('export').textContent = 'Export STEP'; $('tool-save').classList.remove('working');
   $('result').replaceChildren(out);
 };
 

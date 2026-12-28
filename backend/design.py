@@ -1,6 +1,7 @@
 """Reads a fitted design (from src/conform.js) for the exporters. No CAD, no other modules.
 
 Every post, chamber and pedestal base is an entry in `components`; every foot names its component by index in `part`.
+`straps` are the free ones, belonging to no component and round at both ends.
 """
 import json, math
 import numpy as np
@@ -24,10 +25,7 @@ def upgrade(d):
 
 def read(path):
     with open(path) as f:
-        d = upgrade(json.load(f))
-    if d.get('straps'):
-        raise SystemExit('free-standing straps cannot be exported yet')
-    return d
+        return upgrade(json.load(f))
 
 
 def posts(d):
@@ -49,14 +47,38 @@ def feet_of(d, c):
     return [f for f in d['feet'] if d['components'][f['part']] is c]
 
 
+def halves(f):
+    """A free strap as two feet that start at its middle, one each way."""
+    one = {'label': f['label'], 'part': None, 'origin': f['point'], 'side': f['side'], 'holes': []}
+    return [{**one, 'dir': [-x for x in f['dir']], 'endCentre': f['startCentre'], 'endAxis': f['startAxis']},
+            {**one, 'dir': f['dir'], 'endCentre': f['endCentre'], 'endAxis': f['endAxis']}]
+
+
+def outlines(d):
+    """Everything a strap covers, as feet with one round end: the components' own, then the halves of the free ones."""
+    return d['feet'] + [h for f in d.get('straps', []) for h in halves(f)]
+
+
+def all_straps(d):
+    return d['feet'] + d.get('straps', [])
+
+
+def screws(d):
+    return [h for f in all_straps(d) for h in f['holes']]
+
+
 def start(f, d):
     """Point on the axis of its component that a foot starts from."""
+    if f['part'] is None:
+        return np.array(f['origin'], float)
     c = d['components'][f['part']]
     return np.array(c['base'] if c['type'] == 'post' else f['origin'], float)
 
 
 def tail(f, d):
     """How far a foot reaches back past that axis: far enough to be buried, corners included."""
+    if f['part'] is None:
+        return 1.0                                    # the two halves overlap
     c = d['components'][f['part']]
     return min(2.0, 0.8 * math.sqrt(max(0.0, c['radius'] ** 2 - (d['params']['footWidth'] / 2) ** 2)))
 
