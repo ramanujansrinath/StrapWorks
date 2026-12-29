@@ -9,9 +9,18 @@
  },
  "design": {
   "app": "strapworks",
-  "version": 2,
+  "version": 3,
+  "straps": [],
+  "craniotomies": [],
+  "arrays": [],
+  "params": {},
   "components": [
    {
+    "tilt": [
+     0,
+     0
+    ],
+    "turn": 0,
     "type": "post",
     "point": [
      -12.991564825627671,
@@ -23,11 +32,6 @@
      0.09434734707321515,
      0.946283288233806
     ],
-    "tilt": [
-     0,
-     0
-    ],
-    "turn": 0,
     "feet": [
      {
       "angle": 0,
@@ -44,6 +48,11 @@
     ]
    },
    {
+    "tilt": [
+     0,
+     0
+    ],
+    "turn": 40,
     "type": "post",
     "point": [
      14.01885778116694,
@@ -55,11 +64,6 @@
      0.13596384619039967,
      0.930531728493151
     ],
-    "tilt": [
-     0,
-     0
-    ],
-    "turn": 40,
     "feet": [
      {
       "angle": 180,
@@ -76,6 +80,11 @@
     ]
    },
    {
+    "tilt": [
+     4,
+     -6
+    ],
+    "turn": -90,
     "type": "post",
     "point": [
      -0.00007887915944516572,
@@ -87,11 +96,6 @@
      -0.38620491098908405,
      0.92241100071434
     ],
-    "tilt": [
-     4,
-     -6
-    ],
-    "turn": -90,
     "feet": [
      {
       "angle": -90,
@@ -107,11 +111,7 @@
      }
     ]
    }
-  ],
-  "straps": [],
-  "keepouts": [],
-  "margin": 0,
-  "params": {}
+  ]
  },
  "expected": {
   "feet": [
@@ -311,9 +311,9 @@
    {
     "label": "headpost 2 strap 1",
     "end": [
-     -26.2742,
-     8.0483,
-     27.5006
+     -25.4922,
+     8.1384,
+     28.1172
     ],
     "holes": [
      {
@@ -330,14 +330,14 @@
      },
      {
       "point": [
-       -26.2742,
-       8.0483,
-       27.5006
+       -25.4922,
+       8.1384,
+       28.1172
       ],
       "normal": [
-       -0.6363,
-       0.1071,
-       0.764
+       -0.6097,
+       0.11,
+       0.7849
       ]
      }
     ],
@@ -731,15 +731,15 @@
   "warnings": [],
   "notes": [
    "headpost 3: separate from headpost 1, held by its own straps",
-   "headpost 2 strap 1: moved hole 1 by +25.8, 2 by +25.6 mm to clear headpost 1 and other screws"
+   "headpost 2 strap 1: moved hole 1 by +25.8, 2 by +24.6 mm to clear headpost 1 and other screws"
   ]
  },
  "stl": {
   "pieces": 2,
-  "volume": 9927.5,
+  "volume": 10017.3,
   "bounds": [
    [
-    -29.94,
+    -29.19,
     -43.01,
     21.27
    ],

@@ -10,7 +10,7 @@ button, input, select { font:inherit; color:inherit; border:1px solid #c5ced6; b
 button { cursor:pointer; } button:hover { background:#f1f5f8; } button:disabled { opacity:.45; cursor:default; }
 :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 input[type=number]::-webkit-inner-spin-button { opacity:1; }        /* Chrome shows the arrows only while pointing at them */
-.row { display:flex; gap:6px; align-items:center; margin:6px 0; } .row label { flex:1; } .row input[type=number] { width:76px; } .row > select, .row > .long { width:170px; } .row > button { flex:1; }
+.row { display:flex; gap:6px; align-items:center; margin:6px 0; } .row label { flex:1; } .row input[type=number] { width:76px; } .row > select, .row > .long, .row > input.long[type=number] { width:170px; } .row > button { flex:1; }
 .wide { width:100%; padding:6px; margin-top:6px; }
 .check { display:flex; gap:6px; align-items:center; font-size:12px; } .check input { margin:0; }
 .note { color:var(--soft); font-size:12px; font-weight:400; margin:4px 0 0; } .note.alert { color:var(--warn); font-weight:600; } .note:empty { display:none; }

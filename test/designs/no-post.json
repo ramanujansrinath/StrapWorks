@@ -9,9 +9,18 @@
  },
  "design": {
   "app": "strapworks",
-  "version": 2,
+  "version": 3,
+  "straps": [],
+  "craniotomies": [],
+  "arrays": [],
+  "params": {},
   "components": [
    {
+    "tilt": [
+     0,
+     0
+    ],
+    "turn": 0,
     "type": "chamber",
     "point": [
      -14.006905902418655,
@@ -23,11 +32,6 @@
      0.06807897501444474,
      0.9429108197478788
     ],
-    "tilt": [
-     0,
-     0
-    ],
-    "turn": 0,
     "feet": [
      {
       "angle": 90,
@@ -40,6 +44,11 @@
     ]
    },
    {
+    "tilt": [
+     0,
+     0
+    ],
+    "turn": 20,
     "type": "pedestal",
     "point": [
      14.017047265119116,
@@ -51,11 +60,6 @@
      0.11899727518866067,
      0.9333981824755947
     ],
-    "tilt": [
-     0,
-     0
-    ],
-    "turn": 20,
     "feet": [
      {
       "angle": 185,
@@ -68,6 +72,11 @@
     ]
    },
    {
+    "tilt": [
+     0,
+     5
+    ],
+    "turn": 0,
     "type": "pedestal",
     "point": [
      5.999052916568013,
@@ -79,11 +88,6 @@
      -0.4134028422114656,
      0.9001232074270223
     ],
-    "tilt": [
-     0,
-     5
-    ],
-    "turn": 0,
     "feet": [
      {
       "angle": -20,
@@ -95,11 +99,7 @@
      }
     ]
    }
-  ],
-  "straps": [],
-  "keepouts": [],
-  "margin": 0,
-  "params": {}
+  ]
  },
  "expected": {
   "feet": [
@@ -221,33 +221,33 @@
    {
     "label": "pedestal base 1 strap 1",
     "end": [
-     -34.2531,
-     2.5627,
-     19.301
+     -31.8426,
+     3.069,
+     22.4498
     ],
     "holes": [
      {
       "point": [
-       -30.643,
-       3.2971,
-       23.772
+       -28.5181,
+       3.6759,
+       25.8549
       ],
       "normal": [
-       -0.7286,
-       0.066,
-       0.6818
+       -0.6806,
+       0.0366,
+       0.7317
       ]
      },
      {
       "point": [
-       -34.2531,
-       2.5627,
-       19.301
+       -31.8426,
+       3.069,
+       22.4498
       ],
       "normal": [
-       -0.8325,
-       0.0759,
-       0.5489
+       -0.761,
+       0.0757,
+       0.6443
       ]
      }
     ],
@@ -316,11 +316,6 @@
       -30.0901,
       3.3984,
       24.3413
-     ],
-     [
-      -32.7289,
-      2.8915,
-      21.3808
      ]
     ]
    },
@@ -571,17 +566,17 @@
   "warnings": [],
   "notes": [
    "pedestal base 2: separate from chamber 1, held by its own straps",
-   "pedestal base 1 strap 1: moved hole 1 by +34.1, 2 by +34.0 mm to clear chamber 1 and other screws"
+   "pedestal base 1 strap 1: moved hole 1 by +31.1, 2 by +29.9 mm to clear chamber 1 and other screws"
   ]
  },
  "stl": {
   "pieces": 2,
-  "volume": 6149.2,
+  "volume": 6167.4,
   "bounds": [
    [
-    -37.44,
+    -35.27,
     -37.12,
-    16.22
+    18.01
    ],
    [
     29.43,

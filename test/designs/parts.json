@@ -9,46 +9,52 @@
   "bump": 0.2
  },
  "design": {
-  "app": "headpost-designer",
-  "version": 1,
-  "normal": [
-   -0.000251,
-   -0.202604,
-   0.979261
-  ],
-  "point": [
-   0,
-   -14.001117,
-   35.525417
-  ],
-  "axis": [
-   -0.000251,
-   -0.202604,
-   0.979261
-  ],
-  "tilt": [
-   0,
-   0
-  ],
-  "lock": false,
-  "postTurn": 0,
-  "feet": [
+  "app": "strapworks",
+  "version": 3,
+  "straps": [],
+  "craniotomies": [],
+  "arrays": [],
+  "params": {},
+  "components": [
    {
-    "angle": 60,
-    "holes": 2
+    "tilt": [
+     0,
+     0
+    ],
+    "turn": 0,
+    "type": "post",
+    "point": [
+     0,
+     -14.001117,
+     35.525417
+    ],
+    "normal": [
+     -0.000251,
+     -0.202604,
+     0.979261
+    ],
+    "feet": [
+     {
+      "angle": 60,
+      "holes": 2
+     },
+     {
+      "angle": 120,
+      "holes": 3
+     },
+     {
+      "angle": -90,
+      "holes": 2
+     }
+    ],
+    "lock": false
    },
    {
-    "angle": 120,
-    "holes": 3
-   },
-   {
-    "angle": -90,
-    "holes": 2
-   }
-  ],
-  "keepouts": [],
-  "parts": [
-   {
+    "tilt": [
+     0,
+     0
+    ],
+    "turn": 20,
     "type": "pedestal",
     "point": [
      13.027385,
@@ -60,14 +66,14 @@
      0.121783,
      0.944381
     ],
-    "tilt": [
-     0,
-     0
-    ],
-    "turn": 20,
     "feet": []
    },
    {
+    "tilt": [
+     4,
+     0
+    ],
+    "turn": 0,
     "type": "chamber",
     "point": [
      -13.971457,
@@ -79,11 +85,6 @@
      0.167881,
      0.92867
     ],
-    "tilt": [
-     4,
-     0
-    ],
-    "turn": 0,
     "feet": [
      {
       "angle": 100,
@@ -95,9 +96,7 @@
      }
     ]
    }
-  ],
-  "margin": 0,
-  "params": {}
+  ]
  },
  "expected": {
   "feet": [
@@ -190,9 +189,9 @@
    {
     "label": "headpost 1 strap 2",
     "end": [
-     -22.144,
-     27.7292,
-     23.1792
+     -21.8346,
+     27.045,
+     23.8395
     ],
     "holes": [
      {
@@ -221,14 +220,14 @@
      },
      {
       "point": [
-       -22.144,
-       27.7292,
-       23.1792
+       -21.8346,
+       27.045,
+       23.8395
       ],
       "normal": [
-       -0.5338,
-       0.462,
-       0.7082
+       -0.5237,
+       0.4448,
+       0.7265
       ]
      }
     ],
@@ -364,21 +363,21 @@
    {
     "label": "chamber 1 strap 1",
     "end": [
-     -16.4989,
-     31.8032,
-     24.1903
+     -16.2205,
+     28.1156,
+     26.5736
     ],
     "holes": [
      {
       "point": [
-       -16.4989,
-       31.8032,
-       24.1903
+       -16.2205,
+       28.1156,
+       26.5736
       ],
       "normal": [
-       -0.4389,
-       0.4906,
-       0.7528
+       -0.4143,
+       0.4535,
+       0.7891
       ]
      }
     ],
@@ -407,11 +406,6 @@
       -16.013,
       25.7205,
       28.0088
-     ],
-     [
-      -16.3021,
-      29.1307,
-      25.9388
      ]
     ]
    },
@@ -530,13 +524,13 @@
   "warnings": [],
   "notes": [
    "headpost 1 strap 1: moved hole 2 by +22.4 mm to clear pedestal base 1",
-   "headpost 1 strap 2: moved hole 2 by +27.8, 3 by +27.6 mm to clear chamber 1",
-   "chamber 1 strap 1: moved hole 1 by +6.5 mm to clear other screws"
+   "headpost 1 strap 2: moved hole 2 by +27.8, 3 by +26.6 mm to clear chamber 1",
+   "chamber 1 strap 1: moved hole 1 by +2.1 mm to clear other screws"
   ]
  },
  "stl": {
   "pieces": 1,
-  "volume": 7407.8,
+  "volume": 7405.1,
   "bounds": [
    [
     -34.82,
@@ -545,7 +539,7 @@
    ],
    [
     24.03,
-    35.7,
+    32.07,
     70.78
    ]
   ]

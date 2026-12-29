@@ -3,17 +3,20 @@ import * as THREE from 'three';
 import { Skull, parseBinarySTL } from '../src/skull.js';
 import { DEFAULTS, holeArcs, localFrame, strapArcs } from '../src/conform.js';
 import { SPECS, tilted, inBore } from '../src/components.js';
-import { facing, fitInputs, upgrade, VERSION } from '../src/design.js';
+import { checked, facing, fitInputs, VERSION } from '../src/design.js';
 import { halfSize, insideMark } from '../src/marks.js';
-import { findPlace, startPlace } from '../src/place.js';
+import { findPlace, guessUp, sitsOn, skullSized, startPlace } from '../src/place.js';
 import { about, severe, tally } from '../src/checks.js';
+import { UPS, fromHead, topOf } from '../src/up.js';
 import { clearAngle, moved, stretch } from '../src/handle.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
 import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, labelOf, legs, marks, state, view, wrap } from './state.js';
-import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, renderer, resize, setBone, showBone } from './scene.js';
+import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, renderer, resize, setBone, setUp, showBone } from './scene.js';
 import { badges, closeMenu, forget, make, objectMenu, render, reveal, skullMenu, strapMenu, syncAll } from './sidebar.js';
 
 let skull = null, skullInfo = null, skullBytes = null, shown = null;
+/** A direction in the head's own axes (side, back, up) -> file coordinates. */
+const head = (v) => fromHead(skullInfo.up, v);
 
 // ---------- fitting ----------
 let worker = null, busy = false, pending = null, seq = 0, settle = 0, designWait = null, token = 0;
@@ -37,7 +40,7 @@ function onWorker({ data: m }) {
 }
 function send(p) { if (busy) { pending = p; return; } busy = true; worker.postMessage(p); }
 /** The design as it would be saved. */
-const saved = () => ({ app: 'strapworks', version: VERSION, skull: { name: skullInfo.name, scale: skullInfo.scale }, ...state });
+const saved = () => ({ app: 'strapworks', version: VERSION, skull: { name: skullInfo.name, scale: skullInfo.scale, up: skullInfo.up }, ...state });
 /** Refit. While dragging use the coarse grid, then the full one once things settle. */
 function update(quick = false) {
   if (!skull) return;
@@ -79,7 +82,7 @@ function settleIn(o) {
   if (!f) { message('There is no free place left on the skull for this'); setTimeout(() => message(null), 2500); return false; }
   Object.assign(o, { point: f.point, normal: f.normal });
   if (!o.shape && !o.type) o.angle = clearAngle(o, P(), (p) => Math.min(...state.components.map((c) => len(sub(c.point, p)) - bodyOf(c)), ...fittedStraps().map((q) => offStrap(q, p) - P().footWidth / 2)), o.angle);
-  if (!inView(f.point, f.normal)) look(add(f.normal, [0, -0.001, 0]), 190, f.point);
+  if (!inView(f.point, f.normal)) look(add(f.normal, head([0, -0.001, 0])), 190, f.point);
   return true;
 }
 function insert(o, list) { list.push(o); render(); select(o); isMark(o) ? paintMarks() : update(); }
@@ -101,7 +104,7 @@ function remove(o) {
 }
 function select(o, open = true) { view.selected = o; if (o && open) reveal(o); syncAll(); paintMarks(); }
 const hover = () => { paint(); paintMarks(); syncAll(); };
-Object.assign(actions, { update, repaint: paintMarks, fitted, add: addNew, duplicate, remove, select, hover, skull: showSkull, along: (c) => look(add(tilted(c.normal, c.tilt), [0, -0.001, 0]), 190, c.point) });
+Object.assign(actions, { update, repaint: paintMarks, fitted, add: addNew, duplicate, remove, select, hover, skull: showSkull, along: (c) => look(add(tilted(c.normal, c.tilt), head([0, -0.001, 0])), 190, c.point) });
 function showSkull(on, clear) { showBone(on, clear); $('showSkull').hidden = on; }
 $('showSkull').onclick = () => showSkull(true, view.clear);
 
@@ -249,7 +252,7 @@ document.querySelectorAll('#tools [data-panel]').forEach((b) => { b.onclick = ()
 document.querySelectorAll('.panel .fold').forEach((b) => { b.onclick = () => { (document.querySelector(`#tools [data-panel="${panel}"]`) ?? $('load')).focus(); openPanel(null); }; });
 const VIEWS = { top: [0, -0.001, 1], front: [0, -1, 0.15], side: [1, 0, 0.15] };
 const middle = () => { const c = [...state.components, ...state.straps]; return view.selected?.point ?? (c.length ? mul(c.reduce((a, q) => add(a, q.point), [0, 0, 0]), 1 / c.length) : mul(add(skull.min, skull.max), 0.5)); };
-document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { if (skull) look(VIEWS[b.dataset.view], 190, middle()); }; });
+document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { if (skull) look(head(VIEWS[b.dataset.view]), 190, middle()); }; });
 $('tool-checks').append(badges(() => tally(checks.warnings)));
 
 function setChecks(warnings, notes = []) {
@@ -307,30 +310,64 @@ function message(t) { $('busy').hidden = !t; $('busy').textContent = t ?? ''; }
 function fileNote(t) { $('fileNote').textContent = t ?? ''; if (t) openPanel('load'); }
 
 // ---------- skull ----------
-/** fresh: start with one headpost in the middle. Changing only the units scales the design along with the skull. */
+// Which way is up is judged from the bone. A choice made by hand is remembered for that skull file, in this browser and in every saved design.
+const upKey = (name) => `top of ${name}`;
+function knownUp(name) { try { const u = localStorage.getItem(upKey(name)); return UPS.includes(u) ? u : null; } catch { return null; } }
+function turnTo(up) {
+  skullInfo.up = up; setUp(up); $('up').value = up;
+  try { localStorage.setItem(upKey(skullInfo.name), up); } catch { /* only not remembered */ }
+}
+/** The bone at the top of the head, in the middle, or null. */
+function crown() {
+  const from = fromHead(skullInfo.up, add(topOf(skull, skullInfo.up), [0, 0, 10])), t = skull.cast(from, head([0, 0, -1]));
+  return t === null ? null : mad(from, head([0, 0, 1]), -t);
+}
+let started = null;           // the design as the app made it, to tell whether anything was done to it since
+const untouched = () => JSON.stringify(state) === started;
+/** One headpost on top of the head. */
+function startDesign() {
+  const top = crown(); if (!top) throw new Error('there is no bone at the top, above the middle of the file. Try another "Top of head"');
+  const post = { type: 'post', tilt: [0, 0], turn: 0, feet: [90, -30, -150].map((angle) => ({ angle, holes: 2 })), lock: false };
+  const q = startPlace(skull, topOf(skull, skullInfo.up), post, state.params, skullInfo.up) ?? localFrame(skull.cast, top, head([0, 0, 1]));
+  state.components = [{ ...post, point: q.point, normal: q.normal }]; started = JSON.stringify(state);
+}
+const overview = () => look(head([0.7, -1, 0.9]), 2.6 * Math.max(...skull.max.map((v, i) => v - skull.min[i])), crown() ?? mul(add(skull.min, skull.max), 0.5));
+$('up').onchange = (e) => {
+  if (!skull) return;
+  const fresh = untouched(); closeMenu(); turnTo(e.target.value);
+  if (fresh) { try { startDesign(); view.selected = view.hot = view.hotLeg = null; render(); update(); } catch (x) { message(`Could not place a headpost: ${x.message}`); } }
+  overview();
+};
+/** skullInfo.scale is mm per number in the file: the units times the scale shown. Only their product is saved, so otherwise it is shown as plain units if it is one, or as scaled mm. */
+function showScale() {
+  const unit = skullInfo.unit ??= Number([...$('units').options].find((o) => Math.abs(o.value / skullInfo.scale - 1) < 1e-4)?.value ?? 1);
+  $('units').value = unit; $('scale').value = Number((skullInfo.scale / unit).toPrecision(5));
+}
+const rescale = (unit, by) => useSkull(skullBytes, { ...skullInfo, unit, scale: unit * by });
+$('units').onchange = (e) => { if (skull) rescale(Number(e.target.value), skullInfo.scale / skullInfo.unit); };
+$('scale').onchange = (e) => {
+  if (!skull) return;
+  const by = Number(e.target.value); if (by > 0 && Number.isFinite(by)) rescale(skullInfo.unit, by); else showScale();
+};
+/** fresh: start with one headpost in the middle. Changing only the size scales the design along with the skull, or starts again if nothing was done to it. */
 function useSkull(bytes, info, fresh = true) {
   message('Preparing skull…'); fileNote(null);
   return new Promise((done) => setTimeout(() => {
     try {
-      const pos = parseBinarySTL(bytes, info.scale), forWorker = pos.slice(), same = skullBytes === bytes, f = same ? info.scale / skullInfo.scale : 1;
+      const pos = parseBinarySTL(bytes, info.scale), forWorker = pos.slice(), same = skullBytes === bytes, f = same ? info.scale / skullInfo.scale : 1, asMade = same && untouched();
       closeMenu(); view.selected = view.hot = view.hotLeg = null;
-      if (same) for (const o of [...state.components, ...state.straps, ...marks()]) o.point = mul(o.point, f); else { state.components = []; state.straps = []; state.craniotomies = []; state.arrays = []; forget(); }
-      skull = new Skull(pos); skullBytes = bytes; skullInfo = info;
+      if (same) for (const o of [...state.components, ...state.straps, ...marks()]) o.point = mul(o.point, f); else { state.components = []; state.straps = []; state.craniotomies = []; state.arrays = []; forget(); started = JSON.stringify(state); }
+      skull = new Skull(pos); skullBytes = bytes; const again = fresh && (!same || asMade);           // the top of the head is judged in mm, so again at the new size
+      skullInfo = { ...info, up: (same && asMade ? null : info.up) ?? knownUp(info.name) ?? guessUp(skull) }; setUp(skullInfo.up); $('up').value = skullInfo.up;
+      if (asMade) started = JSON.stringify(state);
       setBone(skull.geometry); startWorker(forWorker);
-      const s = skull.max.map((v, i) => v - skull.min[i]), odd = Math.max(...s) > 400 || Math.max(...s) < 30;
-      $('size').textContent = `${s.map((v) => v.toFixed(1)).join(' × ')} mm${odd ? ': that is not skull-sized. Check the file units.' : ''}`;
+      const s = skull.max.map((v, i) => v - skull.min[i]), odd = !skullSized(skull);
+      $('size').textContent = `${s.map((v) => v.toFixed(1)).join(' × ')} mm${odd ? ': that is not skull-sized. Check the file units and the scale.' : ''}`;
       $('size').classList.toggle('alert', odd); if (odd) openPanel('skull');
-      $('scale').value = [...$('scale').options].find((o) => Math.abs(o.value / info.scale - 1) < 1e-4)?.value ?? '1';
-      const x = (skull.min[0] + skull.max[0]) / 2, y = (skull.min[1] + skull.max[1]) / 2, t = skull.cast([x, y, skull.max[2] + 10], [0, 0, -1]);
-      const top = t === null ? null : [x, y, skull.max[2] + 10 - t];
-      if (fresh && !same) {
-        if (!top) throw new Error('No skull surface found under the middle of the file');
-        const post = { type: 'post', tilt: [0, 0], turn: 0, feet: [90, -30, -150].map((angle) => ({ angle, holes: 2 })), lock: false };
-        const q = startPlace(skull, [x, y], post, state.params) ?? localFrame(skull.cast, top, [0, 0, 1]);
-        state.components = [{ ...post, point: q.point, normal: q.normal }];
-      }
+      showScale();
+      if (again) startDesign();
       camera.far = 20 * Math.max(...s); camera.updateProjectionMatrix();
-      look([0.7, -1, 0.9], 2.6 * Math.max(...s), top ?? mul(add(skull.min, skull.max), 0.5));
+      overview();
       render(); paintMarks(); update(); done(true);
     } catch (e) { message(`Could not use this skull: ${e.message}`); done(false); }
   }, 30));
@@ -363,7 +400,6 @@ $('skullFile').onchange = async (e) => {
     showUploaded(f.name); await useSkull(b, { name: f.name, id, scale });
   } catch (x) { message(`Could not open ${f.name}: ${x.message}`); }
 };
-$('scale').onchange = (e) => useSkull(skullBytes, { ...skullInfo, scale: Number(e.target.value) });
 
 // ---------- save, load, export ----------
 $('save').onclick = async () => {
@@ -386,17 +422,19 @@ $('loadFile').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
   try {
-    const j = upgrade(JSON.parse(await f.text()));      // refuse a bad file before changing anything
+    const j = checked(JSON.parse(await f.text()));      // refuse a bad file before changing anything
     if (j.skull.name !== skullInfo?.name) {
-      if (!listed(j.skull.name) || skullInfo?.id) throw new Error(`it was made on "${j.skull.name}". Open that skull first, then load the design`);
-      const b = await fetchSkull(j.skull.name); $('skulls').value = j.skull.name;
-      await useSkull(b, { name: j.skull.name, scale: j.skull.scale }, false);
-    } else if (Math.abs(j.skull.scale / skullInfo.scale - 1) > 1e-6) await useSkull(skullBytes, { ...skullInfo, scale: j.skull.scale }, false);
+      if (listed(j.skull.name) && !skullInfo?.id) {
+        const b = await fetchSkull(j.skull.name); $('skulls').value = j.skull.name;
+        await useSkull(b, { name: j.skull.name, scale: j.skull.scale }, false);
+      } else if (!skull || !sitsOn(skull.cast, j)) throw new Error(`it was made on "${j.skull.name}". Open that skull first, whatever it is called now, then load the design`);
+    } else if (Math.abs(j.skull.scale / skullInfo.scale - 1) > 1e-6) await useSkull(skullBytes, { ...skullInfo, unit: undefined, scale: j.skull.scale }, false);
+    if (j.skull.up && j.skull.up !== skullInfo.up) turnTo(j.skull.up);
     for (const k of Object.keys(state)) state[k] = j[k];
     view.selected = view.hot = view.hotLeg = null; closeMenu(); forget(); fileNote(null);
     $('name').value = $('stepName').value = f.name.replace(/(\.design)?\.json$/, '');
     render(); paramTable(); paintMarks(); update();
-    const first = state.components[0] ?? state.straps[0]; if (first) look(add(tilted(first.normal, first.tilt), [0.4, -0.8, 0]), 190, middle());
+    const first = state.components[0] ?? state.straps[0]; if (first) look(add(tilted(first.normal, first.tilt), head([0.4, -0.8, 0])), 190, middle());
     openPanel(null);
   } catch (x) { fileNote(`Cannot load ${f.name}: ${x.message}`); }
 };

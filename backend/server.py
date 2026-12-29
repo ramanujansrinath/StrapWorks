@@ -11,11 +11,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB, REF, OUT = (os.path.join(ROOT, d) for d in ('web', 'reference', 'output'))
 UPLOADS = tempfile.mkdtemp(prefix='headpost-')
 EXPORT_LOCK = threading.Lock()
+EXPORT_LIMIT = 600                                    # seconds, for building and for checking each; the largest designs need about half of it
 
 
 def skulls():
     return sorted(f for f in os.listdir(REF) if f.lower().endswith('.stl') 
-                  and not any(w in f.lower() for w in ('pedestal', 'ped base', 'chamber', 'headpost', 'hpt')))   # parts, not skulls
+                  and not any(w in f.lower() for w in ('pedestal', 'ped base', 'chamber', 'headpost', 'hpt', 'feet')))   # parts, not skulls
 
 
 def skull_path(skull):
@@ -53,13 +54,13 @@ def export(req):
         try:
             for script in ('export_step.py', 'validate_step.py'):
                 r = subprocess.run([sys.executable, os.path.join(ROOT, 'backend', script), j, s],
-                                   cwd=ROOT, capture_output=True, text=True, timeout=240)
+                                   cwd=ROOT, capture_output=True, text=True, timeout=EXPORT_LIMIT)
                 log += r.stdout + (r.stderr if r.returncode and not r.stdout.strip() else '')
                 ok = r.returncode == 0
                 if not ok:
                     break
         except subprocess.TimeoutExpired:
-            log, ok = log + 'Timed out after 4 minutes.\n', False
+            log, ok = log + f'Timed out after {EXPORT_LIMIT // 60} minutes.\n', False
         written = os.path.exists(s)
         if not ok and written:                        # never leave a part that failed its checks
             os.replace(s, s + '.failed')

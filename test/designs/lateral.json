@@ -9,56 +9,56 @@
   "bump": 0.3
  },
  "design": {
-  "app": "headpost-designer",
-  "version": 1,
-  "normal": [
-   0.36634,
-   -0.132919,
-   0.920939
-  ],
-  "point": [
-   12.994211,
-   -7.997906,
-   28.069893
-  ],
-  "axis": [
-   0.30013,
-   -0.084386,
-   0.950158
-  ],
-  "tilt": [
-   -4,
-   3
-  ],
-  "lock": false,
-  "postTurn": 35,
-  "feet": [
-   {
-    "angle": 65,
-    "holes": 3,
-    "firstGap": 6,
-    "interHoleGap": 7
-   },
-   {
-    "angle": -20,
-    "holes": 1
-   },
-   {
-    "angle": -95,
-    "holes": 2,
-    "lastGap": 9
-   },
-   {
-    "angle": 170,
-    "holes": 4
-   }
-  ],
-  "keepouts": [],
-  "parts": [],
-  "margin": 0,
+  "app": "strapworks",
+  "version": 3,
+  "straps": [],
+  "craniotomies": [],
+  "arrays": [],
   "params": {
    "hubDiameter": 15
-  }
+  },
+  "components": [
+   {
+    "tilt": [
+     -4,
+     3
+    ],
+    "turn": 35,
+    "type": "post",
+    "point": [
+     12.994211,
+     -7.997906,
+     28.069893
+    ],
+    "normal": [
+     0.36634,
+     -0.132919,
+     0.920939
+    ],
+    "feet": [
+     {
+      "angle": 65,
+      "holes": 3,
+      "firstGap": 6,
+      "interHoleGap": 7
+     },
+     {
+      "angle": -20,
+      "holes": 1
+     },
+     {
+      "angle": -95,
+      "holes": 2,
+      "lastGap": 9
+     },
+     {
+      "angle": 170,
+      "holes": 4
+     }
+    ],
+    "lock": false
+   }
+  ]
  },
  "expected": {
   "feet": [
@@ -378,7 +378,7 @@
  },
  "stl": {
   "pieces": 1,
-  "volume": 3869.3,
+  "volume": 3930,
   "bounds": [
    [
     -19.62,

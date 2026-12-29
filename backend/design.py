@@ -7,25 +7,9 @@ import json, math
 import numpy as np
 
 
-def upgrade(d):
-    """Version 1 kept the one headpost in `pose`. Older files in output/ still have that."""
-    if d.get('version', 1) != 1:
-        return d
-    P, q = d['params'], d['pose']
-    A, X, t = np.array(q['axis'], float), np.array(q['xref'], float), math.radians(q.get('postTurn', 0))
-    r = P['hubDiameter'] / 2
-    post = {'type': 'post', 'label': 'headpost 1', 'base': q['centre'], 'axis': q['axis'], 'turn': q.get('postTurn', 0),
-            'xref': (math.cos(t) * X + math.sin(t) * np.cross(A, X)).tolist(), 'radius': r, 'bore': 0, 'height': P['hubHeight'],
-            'wall': [[r, P['hubHeight']]], 'screwAxes': [], 'attached': True, 'fit': d.get('hubFit') or {'penetration': 0, 'bridgedFraction': 0}}
-    rest = d.get('components', [])
-    feet = [{**f, 'label': f.get('label', f'foot {i + 1}'), 'part': 0 if f.get('part') is None else f['part'] + 1} for i, f in enumerate(d['feet'])]
-    return {**{k: v for k, v in d.items() if k not in ('pose', 'hubFit')}, 'version': 2, 'components': [post, *rest], 'feet': feet,
-            'pieces': d.get('pieces', 1 + sum(not c['attached'] for c in rest))}
-
-
 def read(path):
     with open(path) as f:
-        return upgrade(json.load(f))
+        return json.load(f)
 
 
 def posts(d):

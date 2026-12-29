@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
-import { localFrame } from '../src/conform.js';
+import { DEFAULTS, localFrame } from '../src/conform.js';
 import { fitPost as conform } from './one-post.js';
 import { placeHoles, offAxis } from '../src/components.js';
 import { footMesh } from '../src/preview.js';
@@ -56,7 +56,7 @@ test('moving a chamber along a foot never leaves a screw under it', () => {
     const d = run([at('chamber', 2, y)], { grid: 1 }), c = d.components[1];
     for (const x of d.feet) x.holes.forEach((h, i) => {
       assert.ok(offAxis(c, h.point) > 15.2, `y ${y}: ${offAxis(c, h.point)}`);
-      if (i) assert.ok(h.arc - x.holes[i - 1].arc > 5.79);
+      if (i) assert.ok(h.arc - x.holes[i - 1].arc > DEFAULTS.csinkDiameter + 0.29);
     });
   }
 });
@@ -135,7 +135,7 @@ test('crossing feet: every screw keeps its distance, and the two become one piec
     const c = at('chamber', 26, 14, { feet: [{ angle, holes: 3 }, { angle: angle + 70, holes: 2 }] });
     const d = conform(s.cast, { point: f.point, axis: f.normal }, [{ angle: 90, holes: 4 }, { angle: -20, holes: 3 }, { angle: -150, holes: 2 }], { grid: 1 }, [c]);
     const all = d.feet.flatMap((q, i) => q.holes.map((h) => ({ i, own: q.part, p: h.point })));
-    for (const a of all) for (const b of all) if (a.i < b.i && b.own !== 0) assert.ok(len(sub(a.p, b.p)) > 6.95, `${angle}: ${len(sub(a.p, b.p))}`);
+    for (const a of all) for (const b of all) if (a.i < b.i && b.own !== 0) assert.ok(len(sub(a.p, b.p)) > DEFAULTS.csinkDiameter + 1.45, `${angle}: ${len(sub(a.p, b.p))}`);
     for (const h of all) assert.ok(offAxis(d.components[1], h.p) > 15.2, `${angle}`);
     assert.ok(!d.warnings.some((w) => /countersinks overlap/.test(w)), `${angle} ${d.warnings}`);
   }

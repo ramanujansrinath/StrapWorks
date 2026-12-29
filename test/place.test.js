@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
-import { findPlace, outside, soundSite, startPlace } from '../src/place.js';
+import { findPlace, outside, sitsOn, soundSite, startPlace } from '../src/place.js';
 import { conform, localFrame } from '../src/conform.js';
 import { severe } from '../src/checks.js';
 import { add, dot, len, mul, sub } from '../src/vec.js';
@@ -39,9 +39,15 @@ test('the first post moves a little to a spot without warnings, and only if it h
   const moved = (k, [x, y]) => { const f = startPlace(k, [x, y], post, { grid: 1 }); return [Math.hypot(f.point[0] - x, f.point[1] - y), count(k, f)]; };
   const [still, none] = moved(s, [0, 0]);
   assert.ok(still < 0.1 && none === 0);
-  const bumpy = new Skull(syntheticSkull({ bump: 1 })), at = [-12, 0], d = bumpy.cast([...at, bumpy.max[2] + 10], [0, 0, -1]);
+  const bumpy = new Skull(syntheticSkull({ bump: 1 })), at = [-12, 5], d = bumpy.cast([...at, bumpy.max[2] + 10], [0, 0, -1]);
   assert.ok(count(bumpy, localFrame(bumpy.cast, [...at, bumpy.max[2] + 10 - d], [0, 0, 1])) > 0);
   const [far, left] = moved(bumpy, at);
   assert.ok(far > 0.5 && far < 7 && left === 0, `${far} ${left}`);
   assert.equal(startPlace(s, [500, 0], post), null);
+});
+
+test('a design is recognised by the bone under it, whatever the skull is called', () => {
+  const at = outside(s, [0, 0, 40]).slice(0, 5).map((q) => soundSite(s.cast, q.p, q.up, 5)).filter(Boolean), j = { components: at.slice(0, 1), straps: at.slice(1), craniotomies: [], arrays: [] };
+  const other = new Skull(syntheticSkull({ bump: 0.3, radii: [34, 45, 31] }));
+  assert.ok(sitsOn(s.cast, j)); assert.ok(!sitsOn(other.cast, j)); assert.ok(!sitsOn(s.cast, { components: [], straps: [], craniotomies: [], arrays: [] }));
 });

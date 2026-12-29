@@ -9,7 +9,7 @@ round the hub. For machining use the STEP file.
 import json, math, os, sys
 import numpy as np
 import manifold3d as m3
-from design import halves, others, posts, read, screws, start, sunk, tail, upgrade
+from design import halves, others, posts, read, screws, start, sunk, tail
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 unit = lambda v: v / np.linalg.norm(v)  # noqa: E731
@@ -62,7 +62,6 @@ def rod(origin, axis, r, lo, hi, n=96):
 
 
 def build(d):
-    d = upgrade(d)
     P, g, notes = d['params'], d['patch'], []
     grid = lambda k: np.array(g[k], float).reshape(g['nu'], g['nv'], 3)  # noqa: E731
     low, high = grid('bottom'), grid('top')

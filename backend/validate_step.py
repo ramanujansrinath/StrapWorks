@@ -26,7 +26,7 @@ def skull_distance(d, pts):
     """Signed distance of points to the skull (positive = outside bone), cropped for speed."""
     import trimesh, vtk
     from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
-    tri = trimesh.load(d['skull']['file'], process=False).triangles * d['skull']['scale']
+    tri = full = trimesh.load(d['skull']['file'], process=False).triangles * d['skull']['scale']
     lo, hi = pts.min(0) - 4, pts.max(0) + 4
     cen = tri.mean(1)
     tri = tri[((cen > lo) & (cen < hi)).all(1)]
@@ -39,7 +39,29 @@ def skull_distance(d, pts):
     fn = vtk.vtkImplicitPolyDataDistance(); fn.SetInput(pd)
     out = vtk.vtkDoubleArray()
     fn.FunctionValue(numpy_to_vtk(pts, deep=1), out)
-    return vtk_to_numpy(out)
+    dist = vtk_to_numpy(out).copy()
+    # Next to an open edge of the scan the sign can be wrong. Only what lines in most directions also find inside is inside.
+    low = np.where(dist < -0.02)[0]
+    dist[low[~inside_bone(full, pts[low])]] *= -1
+    return dist
+
+
+def inside_bone(tri, pts):
+    """Which points are enclosed: lines from there cross the skull an odd number of times, in most of seven directions."""
+    votes = np.zeros(len(pts), int)
+    for u in np.random.default_rng(1).normal(size=(7, 3)) if len(pts) else ():
+        w = np.linalg.qr(np.c_[u, np.eye(3)[:, :2]])[0]                # first axis along the line, the others across it
+        T, Q = tri @ w, pts @ w
+        a, b, c = (T[:, k, 1:] for k in range(3))
+        lo, hi = T[:, :, 1:].min(1), T[:, :, 1:].max(1)
+        for i, q in enumerate(Q):
+            k = np.where((lo[:, 0] <= q[1]) & (hi[:, 0] >= q[1]) & (lo[:, 1] <= q[2]) & (hi[:, 1] >= q[2]))[0]
+            side = lambda m, n: (n[k, 0] - m[k, 0]) * (q[2] - m[k, 1]) - (n[k, 1] - m[k, 1]) * (q[1] - m[k, 0])  # noqa: E731
+            s = np.c_[side(b, c), side(c, a), side(a, b)]
+            hit = (s > 0).all(1) | (s < 0).all(1)
+            z = (s[hit] * T[k[hit], :, 0]).sum(1) / s[hit].sum(1)
+            votes[i] += (z > q[0]).sum() % 2
+    return votes > 3
 
 
 def main(design, step):
@@ -72,7 +94,8 @@ def main(design, step):
         under = fit_surface(np.array(g['bottom'], float).reshape(g['nu'], g['nv'], 3), g['spacing'])[0]
         wrong = misplaced_parts(s, d, cq.Face(BRepBuilderAPI_MakeFace(under, 1e-6).Face()))
         check('parts', wrong == 0, f"{', '.join(k['label'] for k in parts)}: {wrong} test lines wrong; walls solid from skull to top, openings and angled holes empty")
-    want = (P['csinkDiameter'] / 2 - 2.4) / np.tan(np.radians(P['csinkAngle'] / 2))
+    at = max(P['csinkDiameter'] / 2 - 0.35, (P['csinkDiameter'] + P['holeDiameter']) / 4)      # just inside its rim
+    want = (P['csinkDiameter'] / 2 - at) / np.tan(np.radians(P['csinkAngle'] / 2))
     cyl = [f._geomAdaptor().Cylinder() for f in s.Faces() if f.geomType() == 'CYLINDER']
     cone = [f._geomAdaptor().Cone() for f in s.Faces() if f.geomType() == 'CONE']
     ed, under_post = [], []
@@ -89,7 +112,7 @@ def main(design, step):
         # countersink width at the top face, from the vertices of a ring of lines
         u = np.cross(nn, [1, 0, 0] if abs(nn[0]) < .9 else [0, 1, 0]); u /= np.linalg.norm(u)
         w = np.cross(nn, u); top = p + P['footThickness'] * nn
-        dep = [-(crossings(s, top + 2.4 * (np.cos(t) * u + np.sin(t) * w), nn, -4, 1.0) or [np.nan])[-1] for t in np.arange(8) * np.pi / 4]
+        dep = [-(crossings(s, top + at * (np.cos(t) * u + np.sin(t) * w), nn, -4, 1.0) or [np.nan])[-1] for t in np.arange(8) * np.pi / 4]
         if (h.get('driverClearance') or 0) < 0 and min(dep) < want - 0.02:      # hub or post leans over the screw; the design warned
             under_post.append(h)
             dep = [x for x in dep if x >= want - 0.02] or [want]
@@ -98,7 +121,7 @@ def main(design, step):
             bad.append('hole')
     check('holes', 'hole' not in bad, f'{len(holes)} through holes and countersinks on axis, at the right size')
     check('countersink depth', all((lo > want - 0.02 or rise > 0.3) and (hi < want + 0.02 or drop > 0.3) for lo, hi, drop, rise in ed),
-          f'{min(e[0] for e in ed):.3f}..{max(e[1] for e in ed):.3f} at r 2.4, expected {want:.3f}' if ed else 'no screws')
+          f'{min(e[0] for e in ed):.3f}..{max(e[1] for e in ed):.3f} at r {at:.2f}, expected {want:.3f}' if ed else 'no screws')
     if under_post:
         print(f'WARNING {len(under_post)} screw(s) partly covered by a headpost that leans over them')
 

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
-import { conform, localFrame } from '../src/conform.js';
+import { DEFAULTS, conform, localFrame } from '../src/conform.js';
 import { offAxis } from '../src/components.js';
 import { sub, len } from '../src/vec.js';
 
@@ -23,7 +23,7 @@ function sound(d, what) {
     const hit = s.cast(h.point.map((x, k) => x + 5 * h.normal[k]), h.normal.map((x) => -x));
     assert.ok(hit !== null && hit - 5 > -0.02 && hit - 5 < 0.6, `${what}: ${f.label} stands ${hit === null ? '?' : (hit - 5).toFixed(3)} mm off the bone`);
   }
-  for (const a of all) for (const b of all) if (a.i < b.i && a.part !== b.part) assert.ok(len(sub(a.p, b.p)) > 6.95, `${what}: screws ${len(sub(a.p, b.p))} mm apart`);
+  for (const a of all) for (const b of all) if (a.i < b.i && a.part !== b.part) assert.ok(len(sub(a.p, b.p)) > DEFAULTS.csinkDiameter + 1.45, `${what}: screws ${len(sub(a.p, b.p))} mm apart`);
   for (const h of all) d.components.forEach((c, j) => { if (c.type !== 'post' && j !== h.part) assert.ok(offAxis(c, h.p) > c.radius + 3.2, `${what}: screw under ${c.label}`); });
 }
 

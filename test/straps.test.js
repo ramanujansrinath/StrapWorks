@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
-import { conform, localFrame } from '../src/conform.js';
+import { DEFAULTS, conform, localFrame } from '../src/conform.js';
 import { offAxis, placeAnyHoles } from '../src/components.js';
-import { fitInputs, upgrade } from '../src/design.js';
+import { fitInputs, checked } from '../src/design.js';
 import { strapMesh } from '../src/preview.js';
 import { dot, len, mad, sub } from '../src/vec.js';
 
@@ -30,7 +30,7 @@ function sound(d, what) {
       d.components.forEach((c) => assert.ok(offAxis(c, h.point) > c.radius + 3.2, `${what}: screw under ${c.label}`));
     }
   }
-  for (const a of all) for (const b of all) if (a.i < b.i && b.free) assert.ok(len(sub(a.h.point, b.h.point)) > 6.95, `${what}: screws ${len(sub(a.h.point, b.h.point))} mm apart`);
+  for (const a of all) for (const b of all) if (a.i < b.i && b.free) assert.ok(len(sub(a.h.point, b.h.point)) > DEFAULTS.csinkDiameter + 1.45, `${what}: screws ${len(sub(a.h.point, b.h.point))} mm apart`);
 }
 
 test('on its own: evenly spaced about its middle, as long as the one in the reference folder', () => {
@@ -104,6 +104,6 @@ test('impossible straps are refused, and a design keeps its straps when saved', 
   for (const bad of [{ holes: 0 }, { holes: 2.5 }, { interHoleGap: -1 }]) assert.throws(() => go([], [{ ...strap(0, 0, 0, 2), ...bad }]), /hole|gap/i);
   assert.throws(() => go([], []), /nothing to build/);
   const j = { app: 'strapworks', version: 3, components: [], straps: [{ point: [0, 0, 40], normal: [0, 0, 1], angle: 12, holes: 3 }], craniotomies: [], arrays: [], params: {} };
-  const d = upgrade(JSON.parse(JSON.stringify(j)));
+  const d = checked(JSON.parse(JSON.stringify(j)));
   assert.deepEqual(d.straps, j.straps); assert.deepEqual(fitInputs(d).straps, [{ point: [0, 0, 40], axis: [0, 0, 1], angle: 12, holes: 3 }]);
 });

@@ -22,8 +22,11 @@
   <div class="panel" id="panel-skull" hidden>
     <header><h2>Import skull</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
     <div class="row"><label for="skulls">Skull</label><select id="skulls"></select></div>
-    <div class="row"><label for="scale">File units</label>
-      <select id="scale"><option value="1">mm</option><option value="0.03937007874015748">mm × 25.4</option><option value="25.4">inches</option><option value="10">cm</option><option value="1000">m</option></select></div>
+    <div class="row"><label for="units">File units</label>
+      <select id="units"><option value="1">mm</option><option value="10">cm</option><option value="1000">m</option><option value="25.4">inches</option></select></div>
+    <div class="row"><label for="scale">Scale</label><input type="number" id="scale" class="long" min="0" step="any" value="1" title="Multiplies the size of the skull. 1 if the file is right"></div>
+    <div class="row"><label for="up">Top of head</label>
+      <select id="up" title="Which way the top of the head points in the file. Turns the view only: designs and exports keep the file's coordinates"><option value="+z">+z</option><option value="-z">−z</option><option value="+y">+y</option><option value="-y">−y</option><option value="+x">+x</option><option value="-x">−x</option></select></div>
     <p id="size" class="note"></p>
     <button id="openSkull" class="wide">Open skull STL…</button>
     <input type="file" id="skullFile" accept=".stl" hidden>
@@ -54,7 +57,7 @@
   <div class="panel" id="panel-dimensions" hidden>
     <header><h2>Dimensions, mm</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
     <div id="params"></div>
-    <p class="note">Screw holes start at the size for Synthes 2.7 mm cortex screws.</p>
+    <p class="note">Screw holes start at the size for VOI 2.7 mm titanium cortical screws with a 2.4 mm cruciform head (TI ST 270.07A, 270.08A).</p>
   </div>
   <div class="panel" id="panel-help" hidden>
     <header><h2>Help</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>

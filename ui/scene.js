@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { about, severe } from '../src/checks.js';
 import { markFrame, halfSize } from '../src/marks.js';
 import postMesh from '../src/post-mesh.json';
+import { fromHead } from '../src/up.js';
 import { mad, dot, cross, unit } from '../src/vec.js';
 import { $, deg, marks, state, view } from './state.js';
 
@@ -14,6 +15,13 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color('#eef1f4');
 export const camera = new THREE.PerspectiveCamera(30, 1, 1, 3000);
 export const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = false;
+let up = '+z';
+/** Turns the camera, not the skull, so that the top of the head is up. */
+export function setUp(to) {
+  up = to; camera.up.set(...fromHead(up, [0, 0, 1]));
+  controls._quat.setFromUnitVectors(camera.up, new THREE.Vector3(0, 1, 0)); controls._quatInverse.copy(controls._quat).invert();       // OrbitControls reads camera.up only once
+  redraw();
+}
 scene.add(new THREE.HemisphereLight('#ffffff', '#9a9a92', 1.6));
 const sun = new THREE.DirectionalLight('#ffffff', 2.0); scene.add(sun);
 let dirty = true;
@@ -162,10 +170,11 @@ new ResizeObserver(resize).observe($('view'));
   requestAnimationFrame(loop);
   if (!dirty) return;
   dirty = false;
-  sun.position.copy(camera.position).add(new THREE.Vector3(40, -30, 90)); sun.target.position.copy(controls.target); sun.target.updateMatrixWorld();
+  sun.position.copy(camera.position).add(new THREE.Vector3(...fromHead(up, [40, -30, 90]))); sun.target.position.copy(controls.target); sun.target.updateMatrixWorld();
   renderer.render(scene, camera);
 })();
 
+/** dir: from the target to the eye, in file coordinates. */
 export function look(dir, dist, target) {
   controls.target.set(...target); camera.position.set(...mad(target, unit(dir), dist)); controls.update(); camera.updateMatrixWorld(); redraw();
 }

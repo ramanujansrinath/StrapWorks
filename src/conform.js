@@ -19,8 +19,9 @@ export const DEFAULTS = {
   interHoleGap: 5.969,  // centre to centre
   lastGap: null,        // second-last to last hole, centre to centre; null = same as interHoleGap
   strapGap: 7,          // centre to centre on straps that stand on their own
-  // Screws: Synthes 2.7 mm cortex, self-tapping, 5.0 mm rounded head.
-  holeDiameter: 2.90, csinkDiameter: 5.50, csinkAngle: 90,
+  // Screws: VOI (Movora) TI ST 270.07A and 270.08A: 2.7 mm cortical, self-tapping, cruciform, with the head of a 2.4 mm screw.
+  // That head is 4.0 mm wide in VOI's catalogue of 2.4 mm screws; its angle is not given there. 0.2 mm of room for the thread, 0.5 for the head.
+  holeDiameter: 2.90, csinkDiameter: 4.50, csinkAngle: 90,
   filletRadius: 1.0,
   // The headpost (backend/post.py): fixed geometry, given here for clearance checks only.
   postDiameter: 12.7, postHeight: 30, postBaseHeight: 3, postShaftDiameter: 11.1252,
@@ -308,6 +309,10 @@ function facingSphere(cast, C, R, mid, parts, dirs) {
   return r > 20 && r < 90 ? { C: c, R: r, ez: unit(sub(mid, c)) } : { C, R, ez: unit(sub(mid, C)) };
 }
 
+/** Can anything be in the way of a screw? Only a headpost alone needs no looking: its own straps start at its edge. */
+const several = (components, straps) => components.length + 2 * straps.length > 1 || components[0]?.type !== 'post';
+const TOO_FAR = 'the design reaches too far around the head to share one surface; move things closer together, or shorten the straps';
+
 /**
  * @param cast  skull raycaster
  * @param components  [{ type: 'post' | 'chamber' | 'pedestal', point, axis, turn?, feet? }], in any order and number.
@@ -321,12 +326,13 @@ export function conform(cast, components, options = {}, straps = []) {
   if (!components.length && !straps.length) throw new Error('nothing to build: add a post, chamber, pedestal base or strap');
   // The sampled area is sized on a plain sphere. On a real skull a pushed-out foot can end further out,
   // where nothing was fitted to the bone: then fit again with the length it turned out to need.
-  const many = components.length + 2 * straps.length > 1;
+  const many = several(components, straps);
   let need = [...components.flatMap((c) => c.feet ?? []), ...straps].map(() => [0, 0]), grow = 1;
   for (let k = 0; ; k++) {
     let d;
     try { d = conformOnce(cast, components, options, straps, grow, need); } catch (e) {
-      if (!(many && /runs off the sampled/.test(e.message)) || k > 3) throw e;
+      if (!(many && /runs off the sampled/.test(e.message))) throw e;
+      if (k > 3) throw new Error('a strap reaches too far around the head; shorten or move it');
       grow *= 1.3; continue;
     }
     const long = [...d.feet, ...d.straps].map((f) => [-(f.startArc ?? 0), f.endArc]);        // from the middle or the component to each end
@@ -336,7 +342,7 @@ export function conform(cast, components, options = {}, straps = []) {
   }
 }
 function conformOnce(cast, components, options, straps, grow, need) {
-  const P = { ...DEFAULTS, ...options }, w2 = P.footWidth / 2, many = components.length + 2 * straps.length > 1;
+  const P = { ...DEFAULTS, ...options }, w2 = P.footWidth / 2, many = several(components, straps);
   const parts = components.map((c) => {
     const axis = unit(c.axis), t = (c.turn ?? 0) * Math.PI / 180, u = angleZero(axis);
     return { type: c.type, ...specOf(c.type, P), point: c.point, axis, turn: c.turn ?? 0, xref: add(mul(u, Math.cos(t)), mul(cross(axis, u), Math.sin(t))) };
@@ -454,16 +460,16 @@ function conformOnce(cast, components, options, straps, grow, need) {
   const ball = new Patch(C, R, ez, ex0, Math.min(2.6 * R, 130), 4);
   let reach = many ? 0 : parts[0].radius;
   const guess = [];
-  dirs.forEach((q, k) => {
+  try { dirs.forEach((q, k) => {
     if (!many) { reach = Math.max(reach, q.end + w2); return; }
     const w = walker(ball, k, 0.5), aft = q.free ? walker(ball, k, 0.5, true) : null, l = aft ? layoutFree(w, aft, k, guess) : layout(w, k, guess);
     l.arcs.forEach((a) => guess.push(a < 0 ? aft.at(-a) : w.at(a)));
     q.end = Math.max(need[k][1], 1.12 * l.end + 2); w.to(q.end);
     if (aft) { q.begin = Math.max(need[k][0], 2 - 1.12 * l.begin); aft.to(q.begin); }
     for (const p of aft ? [...w.path, ...aft.path] : w.path) reach = Math.max(reach, Math.hypot(...ball.param(p)) + w2 + 1);
-  });
+  }); } catch (e) { throw /runs off the sampled/.test(e.message) && many ? new Error(TOO_FAR) : e; }        // a larger area would not help: it already spans most of the head
   if (many) for (const c of parts) reach = Math.max(reach, Math.hypot(...ball.param(c.point)) + c.radius + 2);
-  if (reach > 2.2 * R) throw new Error('the components are too far apart around the head to share one surface; move them closer');
+  if (reach > 2.2 * R) throw new Error(TOO_FAR);
   const patch = new Patch(C, R, ez, ex0, (reach * 1.15 + 7) * grow, P.grid);
   const { n, m, h } = patch;
   const margin = 3 * P.smooth;
@@ -629,7 +635,7 @@ function conformOnce(cast, components, options, straps, grow, need) {
     }
     return {
       partClearance: others.length ? partClear : null,
-      supported: bad === 0, unsupportedFraction: bad / all, boneThickness: bone, firstVoid,
+      supported: bad === 0 && d1 !== null, unsupportedFraction: bad / all, boneThickness: bone, firstVoid,
       driverClearance: posts.length ? clear : null, blockedByPost: by, seatDrop, seatRise, gap: d1 === null ? null : d1 - 3, csinkClearance: posts.length ? Math.min(...posts.map((c) => len(reject(sub(q, c.base), c.axis)) - c.radius)) - P.csinkDiameter / 2 : null,
     };
   }

@@ -1,73 +1,79 @@
-"""Random designs through conform -> STEP -> validate, in parallel.
-    python scripts/stress.py [count] [--skull file.stl --scale k --at x,y --spread mm]"""
-import argparse, json, math, os, random, subprocess, sys, time
+"""Random layouts through everything: fit -> STL -> STEP -> measured, as the app does it, in parallel.
+    python scripts/stress.py                                       a few of every kind on a made-up skull
+    python scripts/stress.py --skull 2                             on a real one from test/skulls.js
+    python scripts/stress.py --skull f.stl --scale 0.03937 --up 0,0,1    on any other; --up: where the top of the head points
+    python scripts/stress.py --kinds wide,long --count 6 --seed 10  choose what (kinds: test/layouts.js)
+    python scripts/stress.py --stl                                  no STEP: seconds instead of minutes
+Designs go to a temporary folder unless --keep DIR. A layout may be refused, or fail to export, only if the design had a
+serious warning about it. Whatever takes longer than the app allows while several run at once is timed again on its own."""
+import argparse, json, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
-ap = argparse.ArgumentParser()
-ap.add_argument('count', type=int, nargs='?', default=16)
-ap.add_argument('--skull'); ap.add_argument('--scale', default='1'); ap.add_argument('--at', default='0,0')
-ap.add_argument('--spread', type=float, default=10); ap.add_argument('--seed', type=int, default=1)
-ap.add_argument('--parts', type=int, default=0, help='up to this many chambers and pedestal bases per design')
-ap.add_argument('--partfeet', action='store_true', help='give most parts one or two feet of their own')
-ap.add_argument('--only', type=int); ap.add_argument('--keep')
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument('--kinds'); ap.add_argument('--count', default='3'); ap.add_argument('--seed', default='1')
+ap.add_argument('--skull'); ap.add_argument('--scale', default='1'); ap.add_argument('--up', default='0,0,1'); ap.add_argument('--keep'); ap.add_argument('--stl', action='store_true')
+ap.add_argument('--jobs', type=int, default=3)
 a = ap.parse_args()
-rnd = random.Random(a.seed)
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-tmp = a.keep or os.path.join(root, 'output', 'stress', time.strftime('%Y%m%d-%H%M%S') + f'-seed{a.seed}')
-os.makedirs(tmp, exist_ok=True)
+LIMIT = int(re.search(r'EXPORT_LIMIT = (\d+)', open(f'{root}/backend/server.py').read())[1])          # seconds, for export and for check each
+SERIOUS = re.compile(r'^cannot|cuts|too sharply|overlap|runs into|cannot be built|in the way|no straight driver', re.I)
 
 
-def case(i):
-    n, ang, feet = rnd.randint(1, 7), rnd.uniform(0, 360), []
-    w = [rnd.random() ** 2 for _ in range(n)]             # random gaps of at least 38 deg between feet
-    for k in w:
-        feet.append(f'{ang % 360:.1f}:{rnd.choice([1, 2, 2, 3, 3, 4])}'
-                    f':{rnd.uniform(4, 8):.1f}:{rnd.uniform(5.8, 9):.1f}:{rnd.uniform(5.8, 11):.1f}')
-        ang += 38 + (360 - 38 * n) * k / sum(w)
-    x, y = (float(k) + rnd.uniform(-a.spread, a.spread) for k in a.at.split(','))
-    src = ['--skull', a.skull, '--scale', a.scale] if a.skull else [
-        '--synthetic', json.dumps({'radii': [rnd.uniform(28, 40), rnd.uniform(38, 50), rnd.uniform(28, 35)], 'bump': rnd.uniform(0, .5)})]
-    parts = []
-    for _ in range(rnd.randint(1, a.parts) if a.parts else 0):      # mostly on or near a foot
-        t = math.radians(float(rnd.choice(feet).split(':')[0]) + rnd.uniform(-25, 25)) if rnd.random() < 0.8 else rnd.uniform(0, 6.283)
-        r = rnd.uniform(16, 30)
-        parts.append(f"--part={rnd.choice(['chamber', 'pedestal'])}@{x + r * math.cos(t):.1f},{y + r * math.sin(t):.1f}:{rnd.uniform(0, 45):.0f}"
-                     + ('/' + '+'.join(f'{rnd.uniform(-180, 180):.0f}:{rnd.randint(1, 3)}' for _ in range(rnd.randint(1, 2))) if a.partfeet and rnd.random() < 0.8 else ''))
-    return i, src + parts + [f'--at={x:.1f},{y:.1f}', '--feet=' + ','.join(feet), f'--tilt={rnd.uniform(-10, 10):.1f},{rnd.uniform(-10, 10):.1f}']
+def script(name, *args):
+    t = time.time()
+    try:
+        r = subprocess.run([sys.executable, f'{root}/backend/{name}', *args], cwd=root, capture_output=True, text=True, timeout=1.5 * LIMIT)
+        return r.returncode, r.stdout + r.stderr, time.time() - t
+    except subprocess.TimeoutExpired:
+        return 1, 'FAIL stopped: far over the time limit', time.time() - t
 
 
-def run(c):
-    i, args = c
-    j, s = f'{tmp}/{i}.json', f'{tmp}/{i}.step'
-    log = ''
-    for cmd in (['node', 'scripts/design.mjs', *args, '--out', j], [sys.executable, 'backend/export_step.py', j, s],
-                [sys.executable, 'backend/validate_step.py', j, s]):
-        try:
-            r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=120)
-        except subprocess.TimeoutExpired:
-            return i, False, args[-3:], 'timeout ' + cmd[1]
-        log += r.stdout + r.stderr
-        if r.returncode == 2 and any('too sharply' in l for l in log.splitlines()):
-            return i, None, args[-3:], 'refused, and the design step had warned: skull turns up too sharply'
-        if 'too far apart around the head' in log:
-            return i, None, args[-3:], 'refused at the design step: a part is too far around the head'
-        if r.returncode == 2 and 'wall runs past the edge' in log:
-            return i, None, args[-3:], 'refused, and the design step had warned: part hangs over the edge of the skull'
-        if r.returncode == 2 and 'is in the way of' in log.split('NOT EXPORTED')[-1]:
-            return i, None, args[-3:], 'refused, and the design step had warned: parts run into each other'
-        if 'No skull under' in log:
-            return i, None, args[-3:], 'skipped: the random spot is not over bone'
-        if r.returncode:
-            keep = [l for l in log.splitlines() if 'FAIL' in l or 'NOT EXP' in l or 'Error' in l or 'WARNING fillet' in l]
-            return i, False, args[-3:], ' | '.join(keep)[-400:]
-    fil = [l for l in log.splitlines() if 'WARNING fillet' in l]
-    n = sum(l.startswith('WARNING') for l in log.splitlines())
-    return i, True, args[-3:], ' '.join(fil) + f' [{n} warnings]'
+def run(tmp, c):
+    """-> ok | warned | refused | FAIL, and why"""
+    if c.get('refused'):
+        return 'refused', c['refused'], {}
+    if c['faults']:
+        return 'FAIL', 'fit: ' + ' ; '.join(c['faults'])[:400], {}
+    j, base = f"{tmp}/{c['name']}.json", f"{tmp}/{c['name']}"
+    said, times, notes = [w for w in c['warnings'] if SERIOUS.search(w)], {'fit': c['seconds']}, []
+    for what, args in [('export_stl', (j, base + '.stl'))] + ([] if a.stl else [('export_step', (j, base + '.step')), ('validate_step', (j, base + '.step'))]):
+        code, log, times[what] = script(what + '.py', *args)
+        why = ' | '.join(l for l in log.splitlines() if re.search(r'FAIL|NOT EXP|Error|WARNING', l) and 'not measured' not in l)
+        if code or what == 'export_stl' and 'WARNING' in log:
+            return ('warned' if said else 'FAIL'), f"{what}: {(why or log)[-400:]}" + (f'   (design warned: {said[0]})' if said else ''), times
+        notes += re.findall(r'.*fillet.*', log) if what == 'export_step' else []
+        if times[what] > LIMIT:
+            return 'slow', f'{what} took {times[what]:.0f} s, the app stops at {LIMIT}', times
+    return 'ok', ' | '.join(notes), times
 
 
-with ThreadPoolExecutor(min(3, os.cpu_count() or 1)) as ex:
-    res = list(ex.map(run, [c for c in [case(i) for i in range(a.count)] if a.only in (None, c[0])]))
-for i, ok, args, note in res:
-    print({True: 'ok     ', None: 'refused', False: 'FAIL   '}[ok], i, *args, note)
-print(f'{sum(r[1] is True for r in res)}/{len(res)} valid, {sum(r[1] is None for r in res)} refused with a warning')
-sys.exit(any(r[1] is False for r in res))
+def main(tmp):
+    cmd = ['node', f'{root}/scripts/layouts.mjs', '--out', tmp, '--count', a.count, '--seed', a.seed]
+    cmd += (['--kinds', a.kinds] if a.kinds else []) + (['--skull', a.skull if a.skull.isdigit() else os.path.abspath(a.skull), '--scale', a.scale, '--up', a.up] if a.skull else [])
+    cases = [json.loads(l) for l in subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.splitlines()]
+    count, slow, again = {}, [], []
+
+    def results():
+        with ThreadPoolExecutor(a.jobs) as pool:
+            for c, got in zip(cases, pool.map(lambda c: run(tmp, c), cases)):
+                if got[0] == 'slow':
+                    again.append(c)
+                else:
+                    yield c, got
+        for c in again:
+            kind, why, times = run(tmp, c)
+            yield c, ('FAIL' if kind == 'slow' else kind, why + '   (alone)', times)
+    for c, (kind, why, times) in results():
+        count[kind] = count.get(kind, 0) + 1
+        slow.append((sum(times.values()), c['name']))
+        size = f"{c['components']} components, {c['straps']} straps, {c['screws']} screws" if 'components' in c else ''
+        print(f"{kind:8}{c['name']:12}{size}  " + ' '.join(f"{k.split('_')[-1] if k != 'validate_step' else 'check'} {v:.0f}s" for k, v in times.items()) + f'  {why}', flush=True)
+    print(', '.join(f'{n} {k}' for k, n in count.items()) + f'; slowest {max(slow)[1]} at {max(slow)[0]:.0f} s in all')
+    return 1 if count.get('FAIL') else 0
+
+
+if a.keep:
+    os.makedirs(a.keep, exist_ok=True)
+    sys.exit(main(a.keep))
+with tempfile.TemporaryDirectory() as tmp:
+    sys.exit(main(tmp))

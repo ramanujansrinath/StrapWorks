@@ -8,47 +8,47 @@
   ]
  },
  "design": {
-  "app": "headpost-designer",
-  "version": 1,
-  "normal": [
-   -0.000006,
-   0,
-   1
-  ],
-  "point": [
-   0,
-   0,
-   33
-  ],
-  "axis": [
-   -0.000006,
-   0,
-   1
-  ],
-  "tilt": [
-   0,
-   0
-  ],
-  "lock": false,
-  "postTurn": 0,
-  "feet": [
+  "app": "strapworks",
+  "version": 3,
+  "straps": [],
+  "craniotomies": [],
+  "arrays": [],
+  "params": {},
+  "components": [
    {
-    "angle": 90,
-    "holes": 2
-   },
-   {
-    "angle": -30,
-    "holes": 2
-   },
-   {
-    "angle": -150,
-    "holes": 2
+    "tilt": [
+     0,
+     0
+    ],
+    "turn": 0,
+    "type": "post",
+    "point": [
+     0,
+     0,
+     33
+    ],
+    "normal": [
+     -0.000006,
+     0,
+     1
+    ],
+    "feet": [
+     {
+      "angle": 90,
+      "holes": 2
+     },
+     {
+      "angle": -30,
+      "holes": 2
+     },
+     {
+      "angle": -150,
+      "holes": 2
+     }
+    ],
+    "lock": false
    }
-  ],
-  "keepouts": [],
-  "parts": [],
-  "margin": 0,
-  "params": {}
+  ]
  },
  "expected": {
   "feet": [
@@ -258,7 +258,7 @@
  },
  "stl": {
   "pieces": 1,
-  "volume": 3291.5,
+  "volume": 3327.8,
   "bounds": [
    [
     -18.15,
