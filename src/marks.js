@@ -1,6 +1,6 @@
-// Markings on the skull, circles and squares: craniotomies and arrays. They are only there to be seen: nothing is
-// restricted by them or checked against them. Pure, no DOM.
-//   { shape: 'circle' | 'square', point, normal, size (radius or side, mm), angle (deg, squares) }
+// Markings on the skull, circles and squares: craniotomies and arrays. Nothing is moved or shaped by them; what is on a
+// craniotomy gets a warning, see craniotomy.js. Pure, no DOM.
+//   { shape: 'circle' | 'square', point, normal, size (radius or side, mm), angle (deg, squares), cut? (craniotomies: shown as a hole) }
 import { add, sub, mul, dot, cross, unit, reject } from './vec.js';
 
 /** Unit axes of a marking: n out of the skull, u and v across it. */
@@ -17,4 +17,9 @@ export function insideMark(k, p) {
   const { n, u, v } = markFrame(k), d = sub(p, k.point), r = halfSize(k), x = dot(d, u), y = dot(d, v);
   if (Math.abs(dot(d, n)) > r + 8) return false;       // the far side of the head
   return k.shape === 'circle' ? Math.hypot(x, y) <= r : Math.max(Math.abs(x), Math.abs(y)) <= r;
+}
+/** Where a line of sight meets the marking itself, as a flat piece on the skull: its distance, or null. For places where there is no bone. */
+export function onMark(k, o, d) {
+  const n = unit(k.normal), c = dot(d, n); if (c > -0.05) return null;
+  const t = dot(sub(k.point, o), n) / c; return t > 0 && insideMark(k, add(o, mul(d, t))) ? t : null;
 }

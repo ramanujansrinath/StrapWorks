@@ -4,7 +4,8 @@ import { Skull, parseBinarySTL } from '../src/skull.js';
 import { DEFAULTS, holeArcs, localFrame, strapArcs } from '../src/conform.js';
 import { SPECS, tilted, inBore } from '../src/components.js';
 import { checked, facing, fitInputs, VERSION } from '../src/design.js';
-import { halfSize, insideMark } from '../src/marks.js';
+import { halfSize, insideMark, onMark } from '../src/marks.js';
+import { craniotomyWarnings, withCraniotomies } from '../src/craniotomy.js';
 import { findPlace, guessUp, sitsOn, skullSized, startPlace } from '../src/place.js';
 import { about, severe, tally } from '../src/checks.js';
 import { UPS, fromHead, topOf } from '../src/up.js';
@@ -34,7 +35,7 @@ function onWorker({ data: m }) {
   if (m.type === 'error' && m.for === 'design') { designWait?.reject(new Error(m.message)); designWait = null; return; }
   busy = false;
   if (m.id !== undefined && m.id < oldest) { /* out of date */ }
-  else if (m.type === 'preview') { shown = m; message(null); draw(m); if (!m.quick) setChecks(m.warnings, m.notes); }
+  else if (m.type === 'preview') { shown = m; m.fit = m.warnings; checkMarks(); message(null); draw(m); if (!m.quick) setChecks(m.warnings, m.notes); }
   else if (m.type === 'error') { shown = null; setChecks([`Cannot fit here: ${m.message}`]); }
   if (pending) { const p = pending; pending = null; send(p); }
 }
@@ -47,10 +48,20 @@ function update(quick = false) {
   clearTimeout(settle);
   if (empty()) {
     oldest = seq + 1; pending = null; message(null);
-    shown = { params: P(), components: [], feet: [], straps: [], bodies: [], free: [], freeMeshes: [], warnings: [], notes: [] }; draw(shown); setChecks([]); return;
+    shown = { params: P(), components: [], feet: [], straps: [], bodies: [], free: [], freeMeshes: [], fit: [], warnings: [], notes: [] }; draw(shown); setChecks([]); return;
   }
   send({ type: 'preview', id: ++seq, quick, ...fitInputs(state) });
   if (quick) settle = setTimeout(() => update(false), 200);
+}
+/** Adds what is on a craniotomy to the warnings of the last fit. These never keep anything from being saved or exported. */
+function checkMarks() {
+  if (shown) shown.warnings = withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, { ...shown, straps: shown.free }, state.craniotomies));
+}
+let recheck = 0;
+/** After any change to the markings. */
+function marksChanged() {
+  paintMarks();
+  recheck ||= setTimeout(() => { recheck = 0; if (!shown) return; checkMarks(); paint(); setChecks(shown.warnings, shown.notes); }, 30);
 }
 function fullDesign() {
   if (empty()) return Promise.reject(new Error('there is nothing to build yet'));
@@ -85,7 +96,7 @@ function settleIn(o) {
   if (!inView(f.point, f.normal)) look(add(f.normal, head([0, -0.001, 0])), 190, f.point);
   return true;
 }
-function insert(o, list) { list.push(o); render(); select(o); isMark(o) ? paintMarks() : update(); }
+function insert(o, list) { list.push(o); render(); select(o); isMark(o) ? marksChanged() : update(); }
 function addNew(key) {
   if (!skull) return;
   const mark = { craniotomies: { shape: 'circle', size: 5, angle: 0 }, arrays: { shape: 'square', size: 4, angle: 0 } }[key];
@@ -100,11 +111,11 @@ function remove(o) {
   const list = [state.components, state.straps, state.craniotomies, state.arrays].find((l) => l.includes(o)), mark = isMark(o);
   list.splice(list.indexOf(o), 1); view.selected = view.hot = null; view.hotLeg = null; closeMenu();
   if (!mark) checks.warnings = checks.notes = [];       // their numbers no longer fit
-  render(); mark ? paintMarks() : update();
+  render(); mark ? marksChanged() : update();
 }
 function select(o, open = true) { view.selected = o; if (o && open) reveal(o); syncAll(); paintMarks(); }
 const hover = () => { paint(); paintMarks(); syncAll(); };
-Object.assign(actions, { update, repaint: paintMarks, fitted, add: addNew, duplicate, remove, select, hover, skull: showSkull, along: (c) => look(add(tilted(c.normal, c.tilt), head([0, -0.001, 0])), 190, c.point) });
+Object.assign(actions, { update, repaint: marksChanged, fitted, add: addNew, duplicate, remove, select, hover, skull: showSkull, along: (c) => look(add(tilted(c.normal, c.tilt), head([0, -0.001, 0])), 190, c.point) });
 function showSkull(on, clear) { showBone(on, clear); $('showSkull').hidden = on; }
 $('showSkull').onclick = () => showSkull(true, view.clear);
 
@@ -130,6 +141,19 @@ function markAt(p) {
   if (!p || !view.skull) return null;
   return marks().reverse().find((k) => insideMark(k, p)) ?? null;
 }
+/** The point of the skull under the pointer for something that is dragged. Over a hole in the scan, one level with where it was, not the far side of the head. */
+function overHole(k) {
+  const h = boneHit(), o = ray.ray.origin.toArray(), d = ray.ray.direction.toArray(), c = dot(d, k.normal);
+  if (c > -0.2) return h;
+  const t = dot(sub(k.point, o), k.normal) / c, level = mad(o, d, t), away = len(sub(level, k.point));
+  return away < 30 && (!h || h.t > t + 6 + away ** 2 / 40) ? { t, point: level } : h;
+}
+/** A marking over a hole in the scan, where there is no bone to point at. */
+function markOverHole() {
+  if (!view.skull) return null;
+  const h = boneHit(), o = ray.ray.origin.toArray(), d = ray.ray.direction.toArray();
+  return marks().reverse().find((k) => { const t = onMark(k, o, d); return t !== null && (!h || h.t > t + 6); }) ?? null;
+}
 /** Which end of a free strap a point on it belongs to: 0, 1, or null for the middle, by which the strap is moved. */
 function endAt(f, p) {
   const [a, b] = [f.startCentre, f.endCentre].map((q) => len(sub(p, q))), long = len(sub(f.endCentre, f.startCentre)) + P().footWidth;
@@ -140,7 +164,7 @@ function target() {
   const h = partHit();
   if (h?.kind === 'free') return { o: state.straps[h.free], leg: null, end: endAt(shown.free[h.free], h.point) };
   if (h) return { o: state.components[h.comp], leg: h.kind === 'strap' ? h.leg : null };
-  const k = markAt(boneHit()?.point);
+  const k = markAt(boneHit()?.point) ?? markOverHole();
   return k ? { o: k, leg: null } : null;
 }
 /** Angle of the pointer about a component, measured on the skull or, off it, in the plane of its base. */
@@ -204,8 +228,8 @@ el.addEventListener('pointermove', (e) => {
     syncAll(); update(true); return;
   }
   aim({ clientX: e.clientX + drag.dx, clientY: e.clientY + drag.dy });
-  const h = boneHit(); if (!h) return;
-  if (drag.mode === 'mark') { c.point = h.point; c.normal = skullNormal(h.point, c.normal); paintMarks(); return; }
+  const h = drag.mode === 'end' ? boneHit() : overHole(c); if (!h) return;
+  if (drag.mode === 'mark') { c.point = h.point; c.normal = skullNormal(h.point, c.normal); marksChanged(); return; }
   if (drag.mode === 'end') {
     const r = stretch(skull.cast, c, drag.fixed, h.point, P(), drag); if (!r) return;
     Object.assign(c, r); syncAll(); update(true); return;
@@ -366,7 +390,7 @@ function useSkull(bytes, info, fresh = true) {
       skull = new Skull(pos); skullBytes = bytes; const again = fresh && (!same || asMade);           // the top of the head is judged in mm, so again at the new size
       skullInfo = { ...info, up: (same && asMade ? null : info.up) ?? knownUp(info.name) ?? guessUp(skull) }; setUp(skullInfo.up); $('up').value = skullInfo.up;
       if (asMade) started = JSON.stringify(state);
-      setBone(skull.geometry); startWorker(forWorker);
+      setBone(skull.geometry, skull.cast); startWorker(forWorker);
       const s = skull.max.map((v, i) => v - skull.min[i]), odd = !skullSized(skull);
       $('size').textContent = `${s.map((v) => v.toFixed(1)).join(' × ')} mm${odd ? ': that is not skull-sized. Check the file units and the scale.' : ''}`;
       $('size').classList.toggle('alert', odd); if (odd) openPanel('skull');

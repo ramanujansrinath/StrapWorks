@@ -72,7 +72,12 @@ const markFields = (k) => [
   ...(state.craniotomies.includes(k) ? [field('Shape', shapeBox(k))] : []),
   field(k.shape === 'circle' ? 'Radius, mm' : 'Side, mm', number(`${labelOf(k)} size, mm`, () => k.size, (v) => { if (v > 0 && v <= 80) { k.size = v; actions.repaint(); } }, { step: 0.5, min: 0.5, live: true })),
   ...(k.shape === 'square' ? [field('Turn°', number(`${labelOf(k)} turn, degrees`, () => k.angle ?? 0, (v) => { k.angle = wrap(v); actions.repaint(); }, { step: 5, live: true }))] : []),
+  ...(state.craniotomies.includes(k) ? [cutBox(k)] : []),
 ];
+function cutBox(k) {
+  const i = make('input', { type: 'checkbox', onchange: () => { if (i.checked) k.cut = true; else delete k.cut; syncAll(); actions.repaint(); } }); live(i, () => { i.checked = !!k.cut; });
+  return make('label', { className: 'check' }, i, 'Cut through the skull');
+}
 function shapeBox(k) {
   const s = make('select', { onchange: () => { k.size = s.value === 'square' ? k.size * 2 : k.size / 2; k.shape = s.value; closeMenu(); actions.repaint(); render(); } }, new Option('Circle', 'circle'), new Option('Square', 'square'));   // same width
   s.setAttribute('aria-label', `${labelOf(k)} shape`); s.value = k.shape; return s;
