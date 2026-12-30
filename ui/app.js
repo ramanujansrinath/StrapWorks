@@ -252,7 +252,13 @@ document.querySelectorAll('#tools [data-panel]').forEach((b) => { b.onclick = ()
 document.querySelectorAll('.panel .fold').forEach((b) => { b.onclick = () => { (document.querySelector(`#tools [data-panel="${panel}"]`) ?? $('load')).focus(); openPanel(null); }; });
 const VIEWS = { top: [0, -0.001, 1], front: [0, -1, 0.15], side: [1, 0, 0.15] };
 const middle = () => { const c = [...state.components, ...state.straps]; return view.selected?.point ?? (c.length ? mul(c.reduce((a, q) => add(a, q.point), [0, 0, 0]), 1 / c.length) : mul(add(skull.min, skull.max), 0.5)); };
-document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { if (skull) look(head(VIEWS[b.dataset.view]), 190, middle()); }; });
+/** Is the camera already looking from this direction? */
+const lookingFrom = (dir) => dot(unit(camera.position.clone().sub(controls.target).toArray()), unit(dir)) > 0.9999;
+document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => {
+  if (!skull) return;
+  const [x, y, z] = VIEWS[b.dataset.view], dir = head([x, y, z]);
+  look(b.dataset.view !== 'top' && lookingFrom(dir) ? head([-x, -y, z]) : dir, 190, middle());        // a second click: the back, or the other side
+}; });
 $('tool-checks').append(badges(() => tally(checks.warnings)));
 
 function setChecks(warnings, notes = []) {

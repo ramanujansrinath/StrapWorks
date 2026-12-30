@@ -4,12 +4,11 @@ Design titanium implants that conform to a skull, from a CT scan (STL). Place he
 
 ## Work in progress
 
+- Punch craniotomies through the skull, on or off for each one
 - Adjustable height of headposts, chambers and pedestal bases
-- Import your own hardware (STEP), including your own post
 - Draw wires on the skull
 - Show screws: a blue model screw with a cruciform head in every strap hole
-- Punch craniotomies through the skull, on or off for each one
-- Click the front or side view again to see the back or the other side
+- Import your own hardware (STEP), including your own post
 
 ## Install
 
