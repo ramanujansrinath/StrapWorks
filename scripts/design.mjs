@@ -46,17 +46,16 @@ const parts = v.part.map((s) => {
 });
 const feet = v.feet.split(',').map(readFoot);
 const [tx, ty] = v.tilt.split(',').map((t) => Math.tan(Number(t) * Math.PI / 180));
-const pose = { point: f.point, axis: unit(add(f.normal, [ty, -tx, 0])) };
-const design = conform(skull.cast, pose, feet, opts, parts);
+const list = [{ type: 'post', point: f.point, axis: unit(add(f.normal, [ty, -tx, 0])), feet }, ...parts];
+const design = conform(skull.cast, list, opts);
 const t2 = performance.now();
-conform(skull.cast, pose, feet, opts, parts);
+conform(skull.cast, list, opts);
 const t3 = performance.now();
 design.skull = v.synthetic ? { synthetic: JSON.parse(v.synthetic) } : { file: v.skull, scale };
 fs.writeFileSync(v.out, JSON.stringify(design));
 const r = (n, k = 2) => (n === null ? 'n/a' : n.toFixed(k));
 console.log(`skull load ${r((t1 - t0) / 1000)} s; conform ${r(t2 - t1, 0)} ms first, ${r(t3 - t2, 0)} ms warm; base radius ${r(design.baseRadius, 1)} mm`);
-console.log(`centre ${design.pose.centre.map((n) => r(n))}  axis ${design.pose.axis.map((n) => r(n, 3))}`);
-console.log(`hub: max gap ${r(design.hubFit.maxGap)}, penetration ${r(design.hubFit.penetration, 3)}`);
+for (const c of design.components) console.log(`${c.label}: base ${c.base.map((n) => r(n))}, axis ${c.axis.map((n) => r(n, 3))}, max gap ${r(c.fit.maxGap)}, penetration ${r(c.fit.penetration, 3)}`);
 for (const f of design.feet) {
   console.log(`${f.label}, ${f.angle} deg: gap max ${r(f.fit.maxGap)} mean ${r(f.fit.meanGap)}, penetration ${r(f.fit.penetration, 3)}, bridged ${r(100 * f.fit.bridgedFraction, 0)}%`);
   for (const h of f.holes) console.log(`   hole at ${h.arc.toFixed(3)}: bone ${r(h.boneThickness)} mm${h.firstVoid === null ? '' : ` (void at ${r(h.firstVoid)})`}, driver clearance ${r(h.driverClearance)}, supported ${h.supported}`);

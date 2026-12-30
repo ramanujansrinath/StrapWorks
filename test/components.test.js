@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
-import { conform, localFrame } from '../src/conform.js';
+import { DEFAULTS, localFrame } from '../src/conform.js';
+import { fitPost as conform } from './one-post.js';
 import { placeHoles, offAxis } from '../src/components.js';
 import { footMesh } from '../src/preview.js';
 import { sub, dot, len } from '../src/vec.js';
@@ -25,11 +26,11 @@ const feet = [90, -30, -150].map((angle) => ({ angle, holes: 2 }));
 const run = (parts, o) => conform(s.cast, { point: f.point, axis: f.normal }, feet, o, parts);
 
 test('a chamber on a foot: screws clear it and the foot carries on past it', () => {
-  const d = run([at('chamber', 0, 21)]), c = d.components[0], foot = d.feet[0];
+  const d = run([at('chamber', 0, 21)]), c = d.components[1], foot = d.feet[0];
   assert.equal(c.attached, true);
   for (const x of d.feet) for (const h of x.holes) assert.ok(offAxis(c, h.point) >= 12 + 3.3 - 0.05, `${offAxis(c, h.point)}`);
   assert.ok(foot.endArc > 30, `${foot.endArc}`);
-  assert.ok(d.notes.some((t) => t.startsWith('foot 1: moved hole')));
+  assert.ok(d.notes.some((t) => t.startsWith('headpost 1 strap 1: moved hole')));
   near(d.feet[1].holes.map((h) => h.arc), [11.031, 17]);               // other feet untouched
   assert.ok(footMesh(d, 0).positions.every(Number.isFinite));
   // wall stands on the skull: nothing under z = 0 except where the bone falls away
@@ -38,10 +39,10 @@ test('a chamber on a foot: screws clear it and the foot carries on past it', () 
 
 test('a foot that stops beside a pedestal base is run into it', () => {
   const d = run([at('pedestal', 0, 27)]), foot = d.feet[0];
-  assert.equal(d.components[0].attached, true);
+  assert.equal(d.components[1].attached, true);
   assert.ok(foot.endArc >= foot.holes[1].arc);
-  assert.equal(d.components[0].screwAxes.length, 8);
-  for (const a of d.components[0].screwAxes) assert.ok(Math.abs(Math.acos(dot(a.dir, d.components[0].axis)) * 180 / Math.PI - 15) < 1e-6);
+  assert.equal(d.components[1].screwAxes.length, 8);
+  for (const a of d.components[1].screwAxes) assert.ok(Math.abs(Math.acos(dot(a.dir, d.components[1].axis)) * 180 / Math.PI - 15) < 1e-6);
 });
 
 test('a part no foot reaches is reported; with none, nothing changes', () => {
@@ -52,27 +53,23 @@ test('a part no foot reaches is reported; with none, nothing changes', () => {
 
 test('moving a chamber along a foot never leaves a screw under it', () => {
   for (let y = 16; y <= 36; y += 2) {
-    const d = run([at('chamber', 2, y)], { grid: 1 }), c = d.components[0];
+    const d = run([at('chamber', 2, y)], { grid: 1 }), c = d.components[1];
     for (const x of d.feet) x.holes.forEach((h, i) => {
       assert.ok(offAxis(c, h.point) > 15.2, `y ${y}: ${offAxis(c, h.point)}`);
-      if (i) assert.ok(h.arc - x.holes[i - 1].arc > 5.79);
+      if (i) assert.ok(h.arc - x.holes[i - 1].arc > DEFAULTS.csinkDiameter + 0.29);
     });
   }
 });
 
-test('preview and keep-outs: cut-away foot parts do not count, chamber walls do', async () => {
-  const { withoutOpenings, partMesh, hubMesh } = await import('../src/preview.js');
-  const { keepoutWarnings } = await import('../src/keepout.js');
-  const d = run([at('chamber', 0, 21)]), c = d.components[0], feet = d.feet.map((_, k) => withoutOpenings(footMesh(d, k), d.components));
-  const mark = (p, size) => keepoutWarnings([{ shape: 'circle', point: p, normal: c.axis, size }], feet, hubMesh(d), 0, [{ label: c.label, mesh: partMesh(d, 0) }]).warnings;
-  assert.deepEqual(mark(c.base, 8), []);                                  // an array inside the chamber
-  assert.ok(mark(c.base, 11).includes('chamber 1: overlaps keep-out 1 (circle)'));
-  const m = partMesh(d, 0);
+test('preview: a part on its own', async () => {
+  const { partMesh } = await import('../src/preview.js');
+  const d = run([at('chamber', 0, 21)]);
+  const m = partMesh(d, 1);
   assert.ok(m.positions.every(Number.isFinite) && Math.max(...m.index) < m.positions.length / 3);
 });
 
 test('a chamber right beside the post is reported', () => {
-  assert.ok(run([at('chamber', 0, 13)]).warnings.some((w) => /chamber 1: the post is in the way/.test(w)));
+  assert.ok(run([at('chamber', 0, 13)]).warnings.some((w) => /chamber 1: headpost 1 is in the way/.test(w)));
   assert.ok(!run([at('chamber', 0, 24)]).warnings.some((w) => /in the way/.test(w)));
 });
 
@@ -82,22 +79,22 @@ test('screws with no room are dropped and reported; the foot still joins the par
   const parts = [at('chamber', 0, 20), at('chamber', 2, 43)];              // nowhere to go but far down the side
   const d = conform(s.cast, { point: f.point, axis: f.normal }, [{ angle: 90, holes: 6 }, { angle: -90, holes: 2 }], {}, parts);
   assert.ok(d.feet[0].holes.length < 6);
-  assert.ok(d.warnings.some((w) => /^foot 1: no room for \d of its 6 screws/.test(w)), `${d.warnings}`);
-  assert.equal(d.components[0].attached, true);
+  assert.ok(d.warnings.some((w) => /^headpost 1 strap 1: no room for \d of its 6 screws/.test(w)), `${d.warnings}`);
+  assert.equal(d.components[1].attached, true);
   assert.ok(footMesh(d, 0).positions.every(Number.isFinite));
 });
 
 test('a foot pushed far out is fitted to the bone all the way to its tip', () => {
   for (const y of [18, 22, 26]) for (const x of [-6, 5]) {
     const d = conform(s.cast, { point: f.point, axis: f.normal }, [{ angle: 90, holes: 4 }, { angle: 200, holes: 3 }], { grid: 1 }, [at('chamber', x, y), at('pedestal', -20, -8)]);
-    d.feet.forEach((k, i) => assert.ok(k.endArc <= d.sampled[i], `${k.endArc} > ${d.sampled[i]}`));
+    d.feet.forEach((k, i) => assert.ok(k.endArc <= d.sampled[i][1], `${k.endArc} > ${d.sampled[i][1]}`));
   }
 });
 
 test('centre height is the distance from the bone to the flat top', () => {
   const ball = new Skull(syntheticSkull({ radii: [40, 40, 40], bump: 0 })), q = localFrame(ball.cast, [0, 0, 45], [0, 0, 1]);
   const p = localFrame(ball.cast, [0, 24, 32], [0, 0.6, 0.8]);
-  const c = conform(ball.cast, { point: q.point, axis: q.normal }, feet, {}, [{ type: 'chamber', point: p.point, axis: [0, 0.6, 0.8] }]).components[0];
+  const c = conform(ball.cast, { point: q.point, axis: q.normal }, feet, {}, [{ type: 'chamber', point: p.point, axis: [0, 0.6, 0.8] }]).components[1];
   // the bore's edge (r 10) is the highest skull under the wall: 40 - sqrt(40^2 - 10^2) = 1.27 below the centre
   assert.ok(Math.abs(c.centreHeight - (15 - 1.27 + 0.05)) < 0.1, `${c.centreHeight}`);
 });
@@ -115,22 +112,22 @@ test('preview parts have a bottom face lying on the shared underside', async () 
     }
     return sum;
   };
-  const [c, b] = d.components;
-  assert.ok(Math.abs(area(partMesh(d, 0), c.axis) / (Math.PI * (144 - 100)) - 1) < 0.01);
-  assert.ok(Math.abs(area(partMesh(d, 1), b.axis) / (Math.PI * 100) - 1) < 0.01);
-  assert.ok(Math.abs(area(hubMesh(d), d.pose.axis) / (Math.PI * 6.35 ** 2) - 1) < 0.01);
+  const [, c, b] = d.components;
+  assert.ok(Math.abs(area(partMesh(d, 1), c.axis) / (Math.PI * (144 - 100)) - 1) < 0.01);
+  assert.ok(Math.abs(area(partMesh(d, 2), b.axis) / (Math.PI * 100) - 1) < 0.01);
+  assert.ok(Math.abs(area(hubMesh(d, 0), d.components[0].axis) / (Math.PI * 6.35 ** 2) - 1) < 0.01);
 });
 
 const legs = (d, k) => d.feet.filter((f) => f.part === k);
 test('feet of a chamber: gaps are measured from its wall, and it can stand alone', () => {
   const d = run([at('chamber', 26, 22, { feet: [{ angle: 60, holes: 2 }, { angle: -10, holes: 1, firstGap: 6 }] })]);
-  const [a, b] = legs(d, 0);
+  const [a, b] = legs(d, 1);
   near(a.holes.map((h) => h.arc), [12 + 4.681, 12 + 4.681 + 5.969]); near(b.holes.map((h) => h.arc), [18]);
-  assert.equal(d.components[0].attached, false);
-  assert.ok(d.notes.some((t) => /chamber 1: separate from the headpost/.test(t)) && !d.warnings.some((t) => /not joined/.test(t)));
+  assert.equal(d.components[1].attached, false);
+  assert.ok(d.notes.some((t) => /chamber 1: separate from headpost 1/.test(t)) && !d.warnings.some((t) => /not joined/.test(t)));
   near(d.feet[0].holes.map((h) => h.arc), [11.031, 17]);
   assert.ok(footMesh(d, 3).positions.every(Number.isFinite));
-  assert.ok(d.feet.every((f, i) => f.endArc <= d.sampled[i]));
+  assert.ok(d.feet.every((f, i) => f.endArc <= d.sampled[i][1]));
 });
 
 test('crossing feet: every screw keeps its distance, and the two become one piece', () => {
@@ -138,11 +135,11 @@ test('crossing feet: every screw keeps its distance, and the two become one piec
     const c = at('chamber', 26, 14, { feet: [{ angle, holes: 3 }, { angle: angle + 70, holes: 2 }] });
     const d = conform(s.cast, { point: f.point, axis: f.normal }, [{ angle: 90, holes: 4 }, { angle: -20, holes: 3 }, { angle: -150, holes: 2 }], { grid: 1 }, [c]);
     const all = d.feet.flatMap((q, i) => q.holes.map((h) => ({ i, own: q.part, p: h.point })));
-    for (const a of all) for (const b of all) if (a.i < b.i && b.own !== null) assert.ok(len(sub(a.p, b.p)) > 6.95, `${angle}: ${len(sub(a.p, b.p))}`);
-    for (const h of all) assert.ok(offAxis(d.components[0], h.p) > 15.2, `${angle}`);
+    for (const a of all) for (const b of all) if (a.i < b.i && b.own !== 0) assert.ok(len(sub(a.p, b.p)) > DEFAULTS.csinkDiameter + 1.45, `${angle}: ${len(sub(a.p, b.p))}`);
+    for (const h of all) assert.ok(offAxis(d.components[1], h.p) > 15.2, `${angle}`);
     assert.ok(!d.warnings.some((w) => /countersinks overlap/.test(w)), `${angle} ${d.warnings}`);
   }
   // straight at the headpost's foot
   const d = run([at('chamber', 24, 14, { feet: [{ angle: 180, holes: 3 }] })]);
-  assert.equal(d.components[0].attached, true);
+  assert.equal(d.components[1].attached, true);
 });

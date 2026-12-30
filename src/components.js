@@ -24,6 +24,12 @@ export function tilted(normal, [a, b] = [0, 0]) {
   return unit(add(n, add(mul(u, t(a)), mul(v, t(b)))));
 }
 
+/** The two tilt angles that turn a skull normal into an axis: the inverse of tilted(), up to 60 degrees or so. */
+export function tiltOf(axis, normal) {
+  const n = unit(normal), u = unit(reject(Math.abs(n[0]) < 0.95 ? [1, 0, 0] : [0, 1, 0], n)), v = cross(n, u), c = Math.max(0.2, dot(axis, n));
+  return [dot(axis, u), dot(axis, v)].map((x) => Math.atan(x / c) * 180 / Math.PI);
+}
+
 /** Distance of p from the axis of a part, or Infinity on the far side of the head. */
 export function offAxis(c, p) {
   const d = sub(p, c.base ?? c.point), z = dot(d, c.axis);
@@ -51,8 +57,26 @@ export function screwAxes(c) {
  * Screws that cannot be fitted at all are dropped from the outer end.
  */
 export function placeHoles(want, blocked, pitch, min) {
+  for (let n = want.length; n > 0; n--) { const got = arrange(want.slice(0, n), blocked, pitch, min); if (got) return got; }
+  return [];
+}
+/** The same for a strap with two free ends: any screw may be dropped. Returns { arcs, kept }, kept being the numbers of those that stay. */
+export function placeAnyHoles(want, blocked, pitch, min) {
+  const n = want.length, sets = Array.from({ length: 2 ** n - 1 }, (_, m) => want.map((_, i) => i).filter((i) => (m + 1) >> i & 1));
+  for (let size = n; size > 0; size--) {
+    let best = null, least = Infinity;
+    for (const kept of sets) if (kept.length === size) {
+      const arcs = arrange(kept.map((i) => want[i]), blocked, pitch, min), cost = arcs?.reduce((a, x, i) => a + Math.abs(x - want[kept[i]]), 0);
+      if (arcs && cost < least - 1e-9) { least = cost; best = { arcs, kept }; }
+    }
+    if (best) return best;
+  }
+  return { arcs: [], kept: [] };
+}
+/** All of these screws, moved as little as possible, or null if they do not fit. */
+function arrange(want, blocked, pitch, min) {
   const free = (x) => x >= min - 1e-9 && !blocked.some(([a, b]) => x > a + 1e-9 && x < b - 1e-9);
-  if (!want.length || want.every(free)) return want.slice();
+  if (want.every(free)) return want.slice();
   const n = want.length, spots = new Set([...want, min]);
   for (const [a, b] of [...blocked, [min, min]]) for (let k = 0; k <= n; k++) { spots.add(a - k * pitch); spots.add(b + k * pitch); }
   for (const w of want) for (let k = 1; k < n; k++) { spots.add(w + k * pitch); spots.add(w - k * pitch); }
@@ -69,7 +93,7 @@ export function placeHoles(want, blocked, pitch, min) {
     cost = next; from.push(back);
   }
   const least = Math.min(...cost);
-  if (!Number.isFinite(least)) return placeHoles(want.slice(0, -1), blocked, pitch, min);
+  if (!Number.isFinite(least)) return null;
   let k = cost.indexOf(least);
   const out = [at[k]];
   for (let i = n - 2; i >= 0; i--) { k = from[i][k]; out.unshift(at[k]); }

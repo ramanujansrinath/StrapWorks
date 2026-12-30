@@ -9,6 +9,7 @@ round the hub. For machining use the STEP file.
 import json, math, os, sys
 import numpy as np
 import manifold3d as m3
+from design import halves, others, posts, read, screws, start, sunk, tail
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 unit = lambda v: v / np.linalg.norm(v)  # noqa: E731
@@ -64,8 +65,7 @@ def build(d):
     P, g, notes = d['params'], d['patch'], []
     grid = lambda k: np.array(g[k], float).reshape(g['nu'], g['nv'], 3)  # noqa: E731
     low, high = grid('bottom'), grid('top')
-    c, A, X, top = (np.array(d['pose'][k], float) for k in ('centre', 'axis', 'xref', 'hubTop'))
-    T, hubR, w = P['footThickness'], P['hubDiameter'] / 2, P['footWidth'] / 2
+    T, w = P['footThickness'], P['footWidth'] / 2
 
     def above(b, a, radius, height):
         """Everything over the underside close to an axis (the same local piece as in export_step.py)."""
@@ -76,37 +76,45 @@ def build(d):
         return between(piece, piece + a * height)
 
     slab, shapes = between(low, high), []
-    for f in d['feet']:
-        own = f.get('part') is None
-        o = c if own else np.array(f['origin'], float)
+
+    def outline_of(f):
+        o, back = start(f, d), tail(f, d)
         n, s, e, D = (np.array(f[k], float) for k in ('endAxis', 'side', 'endCentre', 'dir'))
         x = np.cross(s, n)
         x *= np.sign(x @ D)
         z = float((o - e) @ n)
         lo, hi = min(0.0, z) - 15, max(0.0, z) + 15
-        back = min(2.0, 0.8 * math.sqrt(max(0.0, hubR ** 2 - w ** 2))) if own else 2.0
         L = float((e - o) @ x) + back + hi - lo
         t = np.linspace(-np.pi / 2, np.pi / 2, 49)
         outline = np.r_[np.c_[w * np.cos(t), w * np.sin(t)], [[-L, w], [-L, -w]]]
         y = np.cross(n, x)
         prism = m3.CrossSection([outline]).extrude(hi - lo).transform(np.c_[x, y, n, e + lo * n])
-        shapes.append((slab ^ prism).trim_by_plane(D, float(D @ (o - back * D))))
+        return prism.trim_by_plane(D, float(D @ (o - back * D)))
 
-    drop = 1 + max(0.0, float(-((low - c) @ A)[np.linalg.norm((low - c) - ((low - c) @ A)[..., None] * A, axis=2) < hubR + 1].min()))
-    shapes.append(rod(c, A, hubR, -drop, P['hubHeight']) ^ above(c, A, hubR, 30 + drop))
-    m = json.load(open(os.path.join(ROOT, 'src', 'post-mesh.json')))
-    t = math.radians(d['pose'].get('postTurn', 0))
-    post = solid(np.array(m['positions']).reshape(-1, 3), np.array(m['index']).reshape(-1, 3))
-    shapes.append(place(post, top, math.cos(t) * X + math.sin(t) * np.cross(A, X), A))
-    shapes.append(rod(top, A, min(hubR, 6.35) - 0.3, -1, 1))         # ties the touching faces of hub and post together
-    body = m3.Manifold.batch_boolean(shapes, m3.OpType.Add)
+    shapes += [slab ^ outline_of(f) for f in d['feet']]
+    for f in d.get('straps', []):
+        a, b = map(outline_of, halves(f))
+        shapes.append(slab ^ (a + b))
+
+    if posts(d):
+        m = json.load(open(os.path.join(ROOT, 'src', 'post-mesh.json')))
+        shape = solid(np.array(m['positions']).reshape(-1, 3), np.array(m['index']).reshape(-1, 3))
+    for c in posts(d):
+        b, a, deep = np.array(c['base'], float), np.array(c['axis'], float), sunk(d, c)
+        top = b + c['height'] * a
+        shapes.append(rod(b, a, c['radius'], -deep, c['height']) ^ above(b, a, c['radius'], 30 + deep))
+        shapes.append(place(shape, top, c['xref'], a))
+        shapes.append(rod(top, a, min(c['radius'], 6.35) - 0.3, -1, 1))         # ties the touching faces of hub and post together
+    body = m3.Manifold.batch_boolean(shapes, m3.OpType.Add) if shapes else m3.Manifold()
 
     r, R, k, up = P['holeDiameter'] / 2, P['csinkDiameter'] / 2, math.tan(math.radians(P['csinkAngle'] / 2)), 0.8
     drill = [(0, -3), (r, -3), (r, T - (R - r) / k), (R + up * k, T + up), (0, T + up)]
-    body -= m3.Manifold.batch_boolean([revolve(drill, h['point'], h['normal'], 64) for f in d['feet'] for h in f['holes']], m3.OpType.Add)
+    holes = [revolve(drill, h['point'], h['normal'], 64) for h in screws(d)]
+    if holes:
+        body -= m3.Manifold.batch_boolean(holes, m3.OpType.Add)
 
     cuts = []
-    for q in d.get('components', []):
+    for q in others(d):
         try:
             b, a = np.array(q['base'], float), np.array(q['axis'], float)
             deep = q['drop'] + 1.5
@@ -122,6 +130,10 @@ def build(d):
         body -= q
     body = body.as_original().simplify(0.002)        # slivers would collapse in the file's single precision
     pieces = [p for p in body.decompose() if p.volume() > 30]           # drops loose crumbs
+    if not pieces:
+        raise RuntimeError('there is nothing to build')
+    if len(pieces) > d['pieces']:
+        notes.append(f"came out as {len(pieces)} separate pieces, {d['pieces']} expected")
     return m3.Manifold.batch_boolean(pieces, m3.OpType.Add), len(pieces), notes
 
 
@@ -138,7 +150,7 @@ def write(m, path):
 
 
 def main(design, path):
-    m, pieces, notes = build(json.load(open(design)))
+    m, pieces, notes = build(read(design))
     n = write(m, path)
     print(f'{path}: {pieces} piece(s), {m.volume():.0f} mm3, {n} triangles')
     for t in notes:

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
-import { conform, localFrame } from '../src/conform.js';
+import { localFrame } from '../src/conform.js';
+import { fitPost as conform } from './one-post.js';
 import { footMesh, hubMesh } from '../src/preview.js';
 import { sub, dot, len } from '../src/vec.js';
 
@@ -20,7 +21,7 @@ test('preview feet lie on the export surface, with planar sides and the right th
       const p = [...m.positions.slice(3 * i, 3 * i + 3)];
       const [a, b] = d.surface.param(p), h = dot(sub(p, d.surface.S(a, b)), d.surface.normal(a, b));
       assert.ok(Math.abs(h) < 0.02 || Math.abs(h - 1.651) < 0.04, `height ${h}`);
-      const v = Math.abs(dot(sub(p, d.pose.centre), foot.side));
+      const v = Math.abs(dot(sub(p, d.components[0].base), foot.side));
       assert.ok(v < w + 0.01, `${v}`); widest = Math.max(widest, v);
     }
     assert.ok(widest > w - 0.01);
@@ -38,5 +39,5 @@ test('preview feet lie on the export surface, with planar sides and the right th
 test('coarse drag grid stays close to the full one', () => {
   const a = make(), b = make({ grid: 1 });
   a.feet.forEach((x, i) => x.holes.forEach((h, j) => assert.ok(len(sub(h.point, b.feet[i].holes[j].point)) < 0.15)));
-  assert.ok(hubMesh(b).positions.every(Number.isFinite));
+  assert.ok(hubMesh(b, 0).positions.every(Number.isFinite));
 });
