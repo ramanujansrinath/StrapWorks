@@ -5,6 +5,7 @@ import { about, severe } from '../src/checks.js';
 import { BASE, electrodes, seat } from '../src/array.js';
 import { cutDepth, cutWall, sheet } from '../src/craniotomy.js';
 import { halves, markFrame, halfSize } from '../src/marks.js';
+import arrayPedestal from '../src/array-pedestal.json';
 import postMesh from '../src/post-mesh.json';
 import { fromHead } from '../src/up.js';
 import { mad, dot, cross, unit } from '../src/vec.js';
@@ -145,6 +146,11 @@ function metal(color) {
 const LAYERS = 4, layered = (color) => Array.from({ length: LAYERS }, (_, i) => Object.assign(metal(color), i ? { polygonOffset: true, polygonOffsetFactor: -i, polygonOffsetUnits: -4 * i } : {}));
 const PLAIN = layered('#8fa6c0'), WARN = layered('#e0a35c'), BAD = layered('#d9695f'), HOT = layered('#5f93d6');
 const holeMat = new THREE.MeshStandardMaterial({ color: '#6f859d', metalness: 0.2, roughness: 0.6, side: THREE.DoubleSide });
+// The pedestal of the arrays, shown on a pedestal base: only for looks, it is in no export.
+const pedestalParts = [['body', '#a3a7ab', 0.3, 0.42], ['face', '#efe9d6', 0, 0.8], ['pads', '#b08d3c', 0.5, 0.45]].map(([k, color, metalness, roughness]) => {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arrayPedestal[k].positions, 3)); g.setIndex(arrayPedestal[k].index); g.computeVertexNormals();
+  return [g, new THREE.MeshStandardMaterial({ color, metalness, roughness, side: THREE.DoubleSide })];
+});
 export const part = new THREE.Group(); scene.add(part);
 
 let drawn = null;
@@ -159,6 +165,10 @@ export function draw(m) {
   m.freeMeshes.forEach((g, i) => mesh(buffer(g), { kind: 'free', free: i }));
   m.bodies.forEach((g, i) => mesh(buffer(g), { kind: 'body', comp: i }));
   m.components.forEach((c, i) => {
+    if (c.type === 'pedestal' && state.components[i]?.pedestal) for (const [g, material] of pedestalParts) {
+      const o = new THREE.Mesh(g, material); o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...[c.xref, cross(c.axis, c.xref), c.axis].map((v) => new THREE.Vector3(...v))));
+      o.position.set(...mad(c.base, c.axis, c.height)); Object.assign(o.userData, { kind: 'body', comp: i, looks: true }); part.add(o);      // grabbing it moves the base
+    }
     if (c.type !== 'post') return;
     const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(postMesh.positions, 3)); b.setIndex(postMesh.index);
     // The shader works in skull coordinates, so the points themselves are moved. Turn 0: flat front away from 90 degrees.
@@ -192,8 +202,8 @@ export function draw(m) {
 export function paint() {
   if (!drawn) return;
   for (const o of part.children) {
-    const { kind, leg, comp, free } = o.userData;
-    if (!kind) continue;
+    const { kind, leg, comp, free, looks } = o.userData;
+    if (!kind || looks) continue;
     const label = (kind === 'strap' ? drawn.feet[leg] : kind === 'free' ? drawn.free[free] : drawn.components[comp]).label;
     const w = drawn.warnings.filter((t) => (kind !== 'body' ? about(label, t) : t.startsWith(`${label}:`)));
     const hot = (view.hot && view.hot === (kind === 'free' ? state.straps[free] : state.components[comp])) || (kind === 'strap' && view.hotLeg === leg);

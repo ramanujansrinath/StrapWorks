@@ -65,6 +65,8 @@ function lockBox(c) {
   const i = make('input', { type: 'checkbox', onchange: () => { c.lock = i.checked; syncAll(); } }); live(i, () => { i.checked = !!c.lock; });
   return make('label', { className: 'check' }, i, 'Keep direction while moving');
 }
+/** The pedestal of the arrays on a pedestal base: only shown, never exported. */
+const pedestalBox = (c) => (c.type !== 'pedestal' ? [] : [box('Show pedestal', () => !!c.pedestal, (on) => { if (on) c.pedestal = true; else delete c.pedestal; }, () => actions.update())]);
 function height(c) {
   const o = make('span', { className: 'note' });
   return live(o, () => { const h = actions.fitted(c)?.centreHeight; o.textContent = h == null ? '' : `Height at centre ${h.toFixed(1)} mm`; });
@@ -75,7 +77,7 @@ const markFields = (k) => (state.arrays.includes(k) ? arrayFields(k) : [
   ...(k.shape === 'square' ? [field('Turn°', number(`${labelOf(k)} turn, degrees`, () => k.angle ?? 0, (v) => { k.angle = wrap(v); actions.repaint(); }, { step: 5, live: true }))] : []),
   cutBox(k),
 ]);
-const box = (text, get, set) => { const i = make('input', { type: 'checkbox', onchange: () => { set(i.checked); syncAll(); actions.repaint(); } }); live(i, () => { i.checked = get(); }); return make('label', { className: 'check' }, i, text); };
+const box = (text, get, set, then = () => actions.repaint()) => { const i = make('input', { type: 'checkbox', onchange: () => { set(i.checked); syncAll(); then(); } }); live(i, () => { i.checked = get(); }); return make('label', { className: 'check' }, i, text); };
 const cutBox = (k) => box('Cut through the skull', () => !!k.cut, (on) => { if (on) k.cut = true; else delete k.cut; });
 function arrayFields(a) {
   const put = (k, by, limits, whole) => (v) => { a[k] = within(whole ? Math.round(v) : v / by, limits); actions.repaint(); };
@@ -146,7 +148,7 @@ function item(o) {
     if (isMark(o)) body.append(make('div', { className: 'fields' }, ...markFields(o)));
     else if (isStrap(o)) body.append(make('div', { className: 'fields' }, ...freeFields(o)));
     else {
-      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...(o.type === 'post' ? [] : [height(o)]));
+      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...pedestalBox(o), ...(o.type === 'post' ? [] : [height(o)]));
       if (o.feet.length) body.append(strapTable(o));
       body.append(make('div', { className: 'row' }, button('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), ...(o.feet.length > 1 ? [button('Space evenly', () => spaceEvenly(o))] : [])));
     }
@@ -183,7 +185,7 @@ function openMenu(e, title, ...nodes) {
 const entry = (text, act, disabled = false) => make('button', { className: 'entry', textContent: text, disabled, onclick: () => { closeMenu(); act(); } });
 export function objectMenu(e, o) {
   const more = isMark(o) ? [make('div', { className: 'fields' }, ...markFields(o))] : isStrap(o) ? [make('div', { className: 'fields' }, ...freeFields(o))] : [
-    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
+    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...pedestalBox(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
     entry('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), entry('Space straps evenly', () => spaceEvenly(o), o.feet.length < 2), entry('Look along it', () => actions.along(o)),
   ];
   openMenu(e, capital(labelOf(o)), ...more, entry('Duplicate', () => actions.duplicate(o), full(sectionOf(o))), entry('Remove', () => actions.remove(o)));

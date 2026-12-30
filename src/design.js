@@ -1,12 +1,13 @@
 // The design format: what the app saves as NAME.design.json. Pure.
 //
 //   { app: 'strapworks', version: 3, skull: { name, scale, up? },
-//     components: [{ type: 'post' | 'chamber' | 'pedestal', point, normal, tilt: [a, b], turn, feet: [...], lock? }],
+//     components: [{ type: 'post' | 'chamber' | 'pedestal', point, normal, tilt: [a, b], turn, feet: [...], lock?, pedestal? }],
 //     straps: [{ point, normal, angle, holes, interHoleGap? }], craniotomies: [...], arrays: [...], params }
 //
 // skull.up: where the top of the head points in the file, '+z' if missing, see up.js.
 // point: on the skull. normal: of the skull there. tilt: degrees away from it. turn: degrees about the component's own axis.
 // feet (the component's own straps, in the app): { angle, holes, firstGap?, interHoleGap?, lastGap? }. lock: keep the direction while moving.
+// pedestal (pedestal bases): show the pedestal of the arrays on it, see scripts/array_pedestal.py. Only for looks.
 // straps: free-standing, straight, belonging to no component. point: their middle. angle: degrees about the normal. interHoleGap: mm.
 // craniotomies: markings on the skull, see marks.js. arrays: see array.js. params: only values that differ from DEFAULTS in conform.js.
 import { asArray, soundArray } from './array.js';
