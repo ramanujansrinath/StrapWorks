@@ -1,5 +1,5 @@
 // Markings on the skull, circles and squares: craniotomies and arrays. Nothing is moved or shaped by them; what is on a
-// craniotomy gets a warning, see craniotomy.js. Pure, no DOM.
+// craniotomy, and an array that is not in one, gets a warning, see craniotomy.js. Pure, no DOM.
 //   { shape: 'circle' | 'square', point, normal, size (radius or side, mm), angle (deg, squares), cut? (craniotomies: shown as a hole) }
 import { add, sub, mul, dot, cross, unit, reject } from './vec.js';
 

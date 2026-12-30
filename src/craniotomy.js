@@ -1,10 +1,10 @@
-// What metal is on a craniotomy, and the sides of the hole when it is cut through the skull. Pure, no DOM.
+// What metal is on a craniotomy, which arrays are not in one, and the sides of the hole when it is cut through the skull. Pure, no DOM.
 // Works the same whether it is only drawn, cut in the picture, or drawn around a hole that is already in the scan.
 import { offAxis } from './components.js';
 import { halfSize, insideMark, markFrame } from './marks.js';
 import { add, sub, mul, mad, dot, len } from './vec.js';
 
-const THICKEST = 12, VOID = 2;          // bone is never thicker than this, mm; narrower gaps in it are voids, not its inside
+const THICKEST = 12, VOID = 2, USUAL = 3, UNDER = 1;          // bone is never thicker than this, mm; narrower gaps in it are voids, not its inside. Arrays are shown UNDER mm below it; USUAL: thickness where there is no bone to measure
 /** Points of the outline, closed, at most `step` mm apart: [across u, across v]. */
 export function outline(k, step = 1) {
   const r = halfSize(k);
@@ -12,24 +12,29 @@ export function outline(k, step = 1) {
   const n = Math.max(12, Math.ceil(2 * r / step)), side = Array.from({ length: n }, (_, i) => -r + 2 * r * i / n);
   return [...side.map((x) => [x, -r]), ...side.map((x) => [r, x]), ...side.map((x) => [-x, r]), ...side.map((x) => [-r, -x])];
 }
-/** Points on the skull all over a craniotomy, its edge included. Where the scan already has a hole, on the bone that would close it. */
-export function covered(cast, k) {
-  const { n, u, v } = markFrame(k), r = halfSize(k), rows = 30, at = outline(k, 1);
-  for (let i = 0; i <= rows; i++) for (let j = 0; j <= rows; j++) {
-    const x = -r + 2 * r * i / rows, y = -r + 2 * r * j / rows;
-    if (k.shape === 'square' || Math.hypot(x, y) < r) at.push([x, y]);
-  }
+/** Points [across u, across v] of a marking, put on the skull. Where the scan already has a hole, on the bone that would close it. */
+export function onSkull(cast, k, at) {
+  const { n, u, v } = markFrame(k), r = halfSize(k);
   const deepest = 3 + (r + 4) ** 2 / 40;                             // the bone cannot curve away more than this
   let m = 0, a = 0, b = 0, c = 0, e = 0;                             // depth = height + curve * distance squared, fitted to what bone there is
   const depthAt = ([x, y]) => {
-    const d = cast(add(mad(k.point, n, 6), add(mul(u, x), mul(v, y))), mul(n, -1), 6 + deepest), q = x * x + y * y;
+    const q = x * x + y * y, d = cast(add(mad(k.point, n, 6), add(mul(u, x), mul(v, y))), mul(n, -1), 6 + Math.max(deepest, 3 + q / 40));
     if (d === null) return null;
     m++; a += q; b += q * q; c += d - 6; e += (d - 6) * q; return d - 6;
   };
   const depth = at.map(depthAt);
-  for (const more of [2, 4]) outline({ ...k, size: k.size + more * (k.shape === 'circle' ? 1 : 2) }, 2).forEach(depthAt);      // around it: the hole may be just as large
+  for (const more of [2, 4, 8, 12]) if (more < 5 || m < 40) outline({ ...k, size: k.size + more * (k.shape === 'circle' ? 1 : 2) }, 2).forEach(depthAt);      // around it: the hole may be just as large, or larger
   const D = m * b - a * a, curve = D > 1e-6 ? (m * e - a * c) / D : 0, height = m ? (c - curve * a) / m : 0;
   return at.map(([x, y], i) => add(mad(k.point, n, -(depth[i] ?? height + curve * (x * x + y * y))), add(mul(u, x), mul(v, y))));
+}
+/** Points on the skull all over a marking, its edge included. */
+export function covered(cast, k) {
+  const r = halfSize(k), rows = 30, at = outline(k, 1);
+  for (let i = 0; i <= rows; i++) for (let j = 0; j <= rows; j++) {
+    const x = -r + 2 * r * i / rows, y = -r + 2 * r * j / rows;
+    if (k.shape === 'square' || Math.hypot(x, y) < r) at.push([x, y]);
+  }
+  return onSkull(cast, k, at);
 }
 
 const over = (line, points, w) => {
@@ -69,21 +74,75 @@ export function withCraniotomies(warnings, more) {
   return [...warnings.filter((w) => !(screws.has(w.split(':')[0]) && /bone under|gap under/.test(w))), ...more];
 }
 
+const slack = (list) => list.map((k) => ({ ...k, size: k.size + 0.05 }));
+/** Is a marking, given by points of its edge, inside these craniotomies with all of it? */
+const within = (edge, list) => edge.every((p) => list.some((k) => insideMark(k, p)));
+/** Warnings about arrays that are not in a craniotomy, or not with all of their edge. */
+export function arrayWarnings(cast, arrays, craniotomies) {
+  const wide = slack(craniotomies);
+  return arrays.flatMap((a, i) => {
+    const edge = onSkull(cast, a, outline(a, 0.5)), touched = wide.map((k, j) => (edge.some((p) => insideMark(k, p)) || insideMark(a, k.point) ? j + 1 : 0)).filter(Boolean);
+    if (!touched.length) return [`array ${i + 1}: is not in a craniotomy`];
+    return within(edge, wide) ? [] : [`array ${i + 1}: is not fully inside craniotomy ${touched.join(' or ')}`];
+  });
+}
+/** Are two arrays clear of each other? Seen from above, along the sides of either one. */
+function apart(a, b) {
+  const d = sub(b.point, a.point), [f, g] = [markFrame(a), markFrame(b)], half = (k, m, x) => halfSize(k) * (Math.abs(dot(m.u, x)) + Math.abs(dot(m.v, x)));
+  return [f.u, f.v, g.u, g.v].some((x) => Math.abs(dot(d, x)) > half(a, f, x) + half(b, g, x) + 0.1);
+}
+/** The free place for an array nearest the middle of a craniotomy: { point, normal }, or null if there is no room. */
+export function placeInside(cast, k, a, others) {
+  const { u, v } = markFrame(k), r = halfSize(k), n = 12, at = [];
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) at.push([r * i / n, r * j / n]);
+  at.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+  for (const point of onSkull(cast, k, at)) {
+    const put = { ...a, point, normal: k.normal };
+    if (others.every((b) => apart(put, b)) && !arrayWarnings(cast, [put], [k]).length) return { point, normal: k.normal };
+  }
+  return null;
+}
+/** Where a line enters the bone and where it leaves it on the inside, as distances; null if it meets none. */
+function through(cast, o, down, far) {
+  const first = cast(o, down, far); if (first === null) return null;
+  let t = first;
+  for (let i = 0; i < 6; i++) {
+    const bone = cast(mad(o, down, t + 1e-3), down, THICKEST); if (bone === null) break;
+    t += bone + 1e-3;
+    const gap = cast(mad(o, down, t + 1e-3), down, VOID); if (gap === null) break;
+    t += gap + 1e-3;
+  }
+  return [first, t];
+}
+/** How far below the outside of the skull to show an array: just under the bone when all of it is in craniotomies that are cut, else 0. */
+export function recess(cast, a, craniotomies) {
+  const open = craniotomies.filter((k) => k.cut), edge = open.length ? onSkull(cast, a, outline(a, 0.5)) : [];
+  if (!open.length || !within(edge, slack(open))) return 0;
+  const thick = (k, points) => points.map((p) => through(cast, mad(p, k.normal, 3), mul(k.normal, -1), 6)).filter((x) => x && x[1] - x[0] > 0.3).map(([p, q]) => q - p).sort((x, y) => x - y);
+  let found = thick(a, [a.point, ...edge]);
+  if (found.length < edge.length / 2) found = open.filter((k) => insideMark(k, a.point)).flatMap((k) => { const rim = { ...k, size: k.size + 2 * (k.shape === 'circle' ? 1 : 2) }; return thick(k, onSkull(cast, k, outline(rim, 1))); }).sort((x, y) => x - y);      // the scan has a hole here: measure around it
+  return (found[found.length >> 1] ?? USUAL) + UNDER;
+}
+/** An array as a thin sheet on the skull, or `down` mm below its outside, there also when the bone under it is cut away. The first `edge` corners in the index are its border, w mm wide. */
+export function sheet(cast, a, w, down = 0) {
+  const { n } = markFrame(a), r = halfSize(a), b = Math.min(w, r / 2), m = Math.max(4, Math.min(40, Math.ceil(2 * r / 0.25)));
+  const line = [-r, ...Array.from({ length: m + 1 }, (_, i) => -r + b + 2 * (r - b) * i / m), r], s = line.length, border = [], inside = [];
+  const points = onSkull(cast, a, line.flatMap((x) => line.map((y) => [x, y])));
+  for (let i = 0; i < s - 1; i++) for (let j = 0; j < s - 1; j++) {
+    const q = i * s + j; (i && j && i < s - 2 && j < s - 2 ? inside : border).push(q, q + s, q + s + 1, q, q + s + 1, q + 1);
+  }
+  return { positions: new Float32Array(points.flatMap((p) => mad(p, n, 0.1 - down))), index: [...border, ...inside], edge: border.length };
+}
+
 /** How deep to cut, below the point of the marking: through the bone, wherever it curves to, and never to the far side of the head. */
 export const cutDepth = (k) => Math.min(30, THICKEST + 3 + halfSize(k) ** 2 / 40);
 /** The sides of the hole, from the outer to the inner surface of the bone: flat array of triangle corners. */
 export function cutWall(cast, k) {
   const { n, u, v } = markFrame(k), down = mul(n, -1), deep = cutDepth(k), at = outline(k, 0.5), out = [];
   const ends = at.map(([x, y]) => {
-    const o = add(mad(k.point, n, 6), add(mul(u, x), mul(v, y))), first = cast(o, down, 6 + deep);
-    if (first === null) return null;
-    let t = first;
-    for (let i = 0; i < 6; i++) {
-      const bone = cast(mad(o, down, t + 1e-3), down, THICKEST); if (bone === null) break;
-      t += bone + 1e-3;
-      const gap = cast(mad(o, down, t + 1e-3), down, VOID); if (gap === null) break;
-      t += gap + 1e-3;
-    }
+    const o = add(mad(k.point, n, 6), add(mul(u, x), mul(v, y))), hit = through(cast, o, down, 6 + deep);
+    if (!hit) return null;
+    const [first, t] = hit;
     return t - first < 0.05 ? null : [mad(o, down, first), mad(o, down, Math.min(t, 6 + deep))];
   });
   ends.forEach((a, i) => { const b = ends[(i + 1) % ends.length]; if (a && b) out.push(...a[0], ...a[1], ...b[1], ...a[0], ...b[1], ...b[0]); });

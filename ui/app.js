@@ -5,14 +5,14 @@ import { DEFAULTS, holeArcs, localFrame, strapArcs } from '../src/conform.js';
 import { SPECS, tilted, inBore } from '../src/components.js';
 import { checked, facing, fitInputs, VERSION } from '../src/design.js';
 import { halfSize, insideMark, onMark } from '../src/marks.js';
-import { craniotomyWarnings, withCraniotomies } from '../src/craniotomy.js';
+import { arrayWarnings, craniotomyWarnings, placeInside, withCraniotomies } from '../src/craniotomy.js';
 import { findPlace, guessUp, sitsOn, skullSized, startPlace } from '../src/place.js';
 import { about, severe, tally } from '../src/checks.js';
 import { UPS, fromHead, topOf } from '../src/up.js';
 import { clearAngle, moved, stretch } from '../src/handle.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
 import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, labelOf, legs, marks, state, view, wrap } from './state.js';
-import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, renderer, resize, setBone, setUp, showBone } from './scene.js';
+import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, renderer, resize, setBone, setUp, showBone, sunk } from './scene.js';
 import { badges, closeMenu, forget, make, objectMenu, render, reveal, skullMenu, strapMenu, syncAll } from './sidebar.js';
 
 let skull = null, skullInfo = null, skullBytes = null, shown = null;
@@ -48,14 +48,14 @@ function update(quick = false) {
   clearTimeout(settle);
   if (empty()) {
     oldest = seq + 1; pending = null; message(null);
-    shown = { params: P(), components: [], feet: [], straps: [], bodies: [], free: [], freeMeshes: [], fit: [], warnings: [], notes: [] }; draw(shown); setChecks([]); return;
+    shown = { params: P(), components: [], feet: [], straps: [], bodies: [], free: [], freeMeshes: [], fit: [], warnings: [], notes: [] }; checkMarks(); draw(shown); setChecks(shown.warnings); return;
   }
   send({ type: 'preview', id: ++seq, quick, ...fitInputs(state) });
   if (quick) settle = setTimeout(() => update(false), 200);
 }
-/** Adds what is on a craniotomy to the warnings of the last fit. These never keep anything from being saved or exported. */
+/** Adds what is on a craniotomy, and arrays that are not in one, to the warnings of the last fit. These never keep anything from being saved or exported. */
 function checkMarks() {
-  if (shown) shown.warnings = withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, { ...shown, straps: shown.free }, state.craniotomies));
+  if (shown) shown.warnings = [...withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, { ...shown, straps: shown.free }, state.craniotomies)), ...arrayWarnings(skull.cast, state.arrays, state.craniotomies)];
 }
 let recheck = 0;
 /** After any change to the markings. */
@@ -96,16 +96,23 @@ function settleIn(o) {
   if (!inView(f.point, f.normal)) look(add(f.normal, head([0, -0.001, 0])), 190, f.point);
   return true;
 }
+/** Puts a new array into the selected craniotomy, or else the first with room for it. */
+function intoCraniotomy(a) {
+  for (const k of [...state.craniotomies].sort((x, y) => (y === view.selected) - (x === view.selected))) {
+    const f = placeInside(skull.cast, k, a, state.arrays); if (f) { Object.assign(a, f); return true; }
+  }
+  return false;
+}
 function insert(o, list) { list.push(o); render(); select(o); isMark(o) ? marksChanged() : update(); }
 function addNew(key) {
   if (!skull) return;
   const mark = { craniotomies: { shape: 'circle', size: 5, angle: 0 }, arrays: { shape: 'square', size: 4, angle: 0 } }[key];
   const o = mark ?? (key === 'straps' ? { angle: 0, holes: 5 } : null) ?? { type: key, tilt: [0, 0], turn: 0, feet: key === 'post' ? [90, -30, -150].map((angle) => ({ angle, holes: 2 })) : [], lock: false };
-  if (settleIn(o)) insert(o, state[key] ?? state.components);
+  if ((key === 'arrays' && intoCraniotomy(o)) || settleIn(o)) insert(o, state[key] ?? state.components);
 }
 function duplicate(o) {
   const copy = structuredClone(o);
-  if (settleIn(copy)) insert(copy, [state.straps, state.craniotomies, state.arrays].find((l) => l.includes(o)) ?? state.components);
+  if ((state.arrays.includes(o) && intoCraniotomy(copy)) || settleIn(copy)) insert(copy, [state.straps, state.craniotomies, state.arrays].find((l) => l.includes(o)) ?? state.components);
 }
 function remove(o) {
   const list = [state.components, state.straps, state.craniotomies, state.arrays].find((l) => l.includes(o)), mark = isMark(o);
@@ -139,7 +146,14 @@ function partHit() {
 }
 function markAt(p) {
   if (!p || !view.skull) return null;
-  return marks().reverse().find((k) => insideMark(k, p)) ?? null;
+  const low = sunk().map(([a]) => a);
+  return marks().reverse().find((k) => !low.includes(k) && insideMark(k, p)) ?? null;
+}
+/** An array under the bone, seen through the hole of its craniotomy. */
+function sunkHit() {
+  const low = view.skull ? sunk() : []; if (!low.length) return null;
+  const h = ray.intersectObjects(low.map(([, m]) => m), false)[0], b = boneHit();
+  return h && (!b || b.t > h.distance || boneMat.transparent || state.craniotomies.some((k) => k.cut && insideMark(k, b.point))) ? low.find(([, m]) => m === h.object)[0] : null;
 }
 /** The point of the skull under the pointer for something that is dragged. Over a hole in the scan, one level with where it was, not the far side of the head. */
 function overHole(k) {
@@ -152,7 +166,8 @@ function overHole(k) {
 function markOverHole() {
   if (!view.skull) return null;
   const h = boneHit(), o = ray.ray.origin.toArray(), d = ray.ray.direction.toArray();
-  return marks().reverse().find((k) => { const t = onMark(k, o, d); return t !== null && (!h || h.t > t + 6); }) ?? null;
+  const low = sunk().map(([a]) => a);
+  return marks().reverse().find((k) => { if (low.includes(k)) return false; const t = onMark(k, o, d); return t !== null && (!h || h.t > t + 6); }) ?? null;
 }
 /** Which end of a free strap a point on it belongs to: 0, 1, or null for the middle, by which the strap is moved. */
 function endAt(f, p) {
@@ -164,7 +179,7 @@ function target() {
   const h = partHit();
   if (h?.kind === 'free') return { o: state.straps[h.free], leg: null, end: endAt(shown.free[h.free], h.point) };
   if (h) return { o: state.components[h.comp], leg: h.kind === 'strap' ? h.leg : null };
-  const k = markAt(boneHit()?.point) ?? markOverHole();
+  const k = sunkHit() ?? markAt(boneHit()?.point) ?? markOverHole();
   return k ? { o: k, leg: null } : null;
 }
 /** Angle of the pointer about a component, measured on the skull or, off it, in the plane of its base. */
@@ -288,7 +303,7 @@ $('tool-checks').append(badges(() => tally(checks.warnings)));
 function setChecks(warnings, notes = []) {
   Object.assign(checks, { warnings, notes });
   const line = (text, cls) => {
-    const o = [...state.components, ...state.straps].find((c) => about(labelOf(c), text)), li = make('li', { className: cls });
+    const o = [...state.components, ...state.straps, ...state.arrays].find((c) => about(labelOf(c), text)), li = make('li', { className: cls });
     if (!o) { li.textContent = capital(text); return li; }
     li.append(make('button', { textContent: capital(text), title: 'Show it', onclick: () => {        // light up the component, or just the strap
       const n = shown ? shown.feet.findIndex((f) => about(f.label, text)) : -1;

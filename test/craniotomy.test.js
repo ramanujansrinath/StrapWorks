@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
 import { conform, localFrame } from '../src/conform.js';
-import { covered, craniotomyWarnings, cutDepth, cutWall, withCraniotomies } from '../src/craniotomy.js';
-import { onMark } from '../src/marks.js';
+import { arrayWarnings, covered, craniotomyWarnings, cutDepth, cutWall, placeInside, recess, sheet, withCraniotomies } from '../src/craniotomy.js';
+import { markFrame, onMark } from '../src/marks.js';
 import { severe, tally } from '../src/checks.js';
 import { dot, len, mad, mul, sub } from '../src/vec.js';
 
@@ -78,4 +78,47 @@ test('the hole is cut from the outer to the inner surface, and no deeper', () =>
     assert.ok(cutDepth(k) < 31);
   }
   assert.equal(cutWall(holed.cast, mark(0, 0, 5)).length, 0);          // nothing left to cut
+});
+
+test('an array belongs in a craniotomy, all of it', () => {
+  const say = (arrays, marks, s = whole) => arrayWarnings(s.cast, arrays, marks), a = (x, y, size = 4, angle = 0) => mark(x, y, size, 'square', angle);
+  assert.deepEqual(say([a(0, 0)], []), ['array 1: is not in a craniotomy']);
+  assert.deepEqual(say([a(0, 0), a(20, 10)], [mark(0, 0, 5)]), ['array 2: is not in a craniotomy']);
+  assert.deepEqual(say([a(4, 0)], [mark(20, 20, 3), mark(0, 0, 5)]), ['array 1: is not fully inside craniotomy 2']);
+  assert.deepEqual(say([a(0, 0, 20)], [mark(0, 0, 3)]), ['array 1: is not fully inside craniotomy 1']);        // larger than it
+  assert.deepEqual(say([a(0, 0, 10, 30)], [mark(0, 0, 10, 'square', 30)]), []);                                 // exactly as large
+  assert.deepEqual(say([a(0, 0)], [mark(-3, 0, 5), mark(3, 0, 5)]), []);                                        // two that make one opening
+  assert.deepEqual(say([a(2, 0)], [mark(0, 0, 8)], holed), []);
+  assert.ok(!['array 1: is not in a craniotomy', 'array 1: is not fully inside craniotomy 2'].some(severe));
+});
+test('new arrays go into the craniotomy until it is full, without touching each other', () => {
+  for (const s of [whole, holed]) {
+    const k = mark(0, 0, 8), list = [];
+    for (let f; (f = placeInside(s.cast, k, { shape: 'square', size: 4, angle: 0 }, list)) && list.length < 50;) list.push({ shape: 'square', size: 4, angle: 0, ...f });
+    assert.ok(list.length >= 4 && list.length < 12, `${list.length}`); assert.deepEqual(arrayWarnings(s.cast, list, [k]), []);
+    list.forEach((a, i) => list.slice(i + 1).forEach((b) => assert.ok(len(sub(a.point, b.point)) > 4)));
+    assert.equal(placeInside(s.cast, mark(0, 0, 2), { shape: 'square', size: 4, angle: 0 }, []), null);
+  }
+});
+test('the sheet of an array lies on the skull, over a hole in the scan too', () => {        // half over its rim there is little bone to go by
+  for (const s of [whole, holed]) for (const a of [mark(0, 0, 4, 'square'), mark(7, 0, 6, 'square', 20)]) {
+    const g = sheet(s.cast, a, 0.35), { u, v } = markFrame(a); assert.ok(g.edge > 0 && g.edge < g.index.length && Math.max(...g.index) === g.positions.length / 3 - 1);
+    for (let i = 0; i < g.positions.length; i += 3) {
+      const p = [...g.positions.slice(i, i + 3)], d = sub(p, a.point); assert.ok(Math.max(Math.abs(dot(d, u)), Math.abs(dot(d, v))) < a.size / 2 + 1e-3);
+      const off = whole.cast(mad(p, a.normal, 5), mul(a.normal, -1)) - 5; assert.ok(off > (s === holed && a.size === 6 ? -0.8 : -0.1) && off < 0.5, `${off} mm above the bone`);
+    }
+  }
+});
+test('an array goes under the bone only when all of it is in a craniotomy that is cut', () => {
+  const a = mark(1, 0, 4, 'square'), k = { ...mark(0, 0, 8), cut: true };
+  for (const s of [whole, holed]) {
+    const down = recess(s.cast, a, [k]); assert.ok(down > 3.7 && down < 5.5, `${down}`);                // 3 mm of bone or a little more, and 1 mm
+    const flat = sheet(s.cast, a, 0.35), low = sheet(s.cast, a, 0.35, down);
+    for (let i = 0; i < 9; i += 3) assert.ok(Math.abs(dot(sub([...flat.positions.slice(i, i + 3)], [...low.positions.slice(i, i + 3)]), a.normal) - down) < 1e-3);
+    assert.equal(recess(s.cast, a, [{ ...k, cut: undefined }]), 0);
+    assert.equal(recess(s.cast, mark(7, 0, 4, 'square'), [k]), 0);                                        // over the edge
+    assert.equal(recess(s.cast, mark(20, 10, 4, 'square'), [k]), 0);
+  }
+  const halves = [{ ...mark(-3, 0, 5), cut: true }, mark(3, 0, 5)];
+  assert.equal(recess(whole.cast, mark(0, 0, 4, 'square'), halves), 0); halves[1].cut = true; assert.ok(recess(whole.cast, mark(0, 0, 4, 'square'), halves) > 3);
 });

@@ -129,7 +129,7 @@ function item(o) {
   const label = labelOf(o), body = make('div', { className: 'body' }), box = make('div', { className: 'item' });
   const head = make('button', { className: 'name', onclick: () => { opened.has(o) ? opened.delete(o) : opened.add(o); actions.select(o, false); render(); } }, icon('fold'), make('span', { textContent: capital(label) }));
   head.setAttribute('aria-expanded', opened.has(o));
-  const row = make('div', { className: 'line' }, head, ...(isMark(o) ? [] : [badges(() => tally(checks.warnings, label))]), iconButton('x', `Remove ${label}`, () => actions.remove(o)));
+  const row = make('div', { className: 'line' }, head, badges(() => tally(checks.warnings, label)), iconButton('x', `Remove ${label}`, () => actions.remove(o)));
   box.append(row);
   if (opened.has(o)) {
     if (isMark(o)) body.append(make('div', { className: 'fields' }, ...markFields(o)));
