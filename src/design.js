@@ -8,7 +8,8 @@
 // point: on the skull. normal: of the skull there. tilt: degrees away from it. turn: degrees about the component's own axis.
 // feet (the component's own straps, in the app): { angle, holes, firstGap?, interHoleGap?, lastGap? }. lock: keep the direction while moving.
 // straps: free-standing, straight, belonging to no component. point: their middle. angle: degrees about the normal. interHoleGap: mm.
-// craniotomies, arrays: markings on the skull, see marks.js. params: only values that differ from DEFAULTS in conform.js.
+// craniotomies: markings on the skull, see marks.js. arrays: see array.js. params: only values that differ from DEFAULTS in conform.js.
+import { asArray, soundArray } from './array.js';
 import { tilted, tiltOf } from './components.js';
 import { UPS } from './up.js';
 import { len, sub, unit } from './vec.js';
@@ -31,7 +32,9 @@ export function checked(j) {
     if (!TYPES.includes(c.type)) throw new Error(`it contains an unknown component, "${c.type}"`);
     if (!triple(c.point) || !triple(c.normal) || !Array.isArray(c.tilt) || !Number.isFinite(c.turn) || !Array.isArray(c.feet)) throw new Error(`the file is damaged: a ${c.type} is incomplete`);
   }
-  for (const k of [...j.craniotomies, ...j.arrays]) if (!triple(k.point) || !triple(k.normal) || !(k.size > 0)) throw new Error('the file is damaged: a marking is incomplete');
+  for (const k of [...j.craniotomies, ...j.arrays]) if (!triple(k.point) || !triple(k.normal) || (k.shape !== 'grid' && !(k.size > 0))) throw new Error('the file is damaged: a marking is incomplete');
+  j.arrays = j.arrays.map(asArray);
+  if (!j.arrays.every(soundArray)) throw new Error('the file is damaged: an array is incomplete');
   return j;
 }
 

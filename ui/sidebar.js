@@ -1,5 +1,6 @@
 // The list of components on the right, and the options menu that a right click opens on the canvas.
 import { P, $, NAMES, actions, capital, checks, isMark, isStrap, labelOf, legOf, legs, state, view, wrap } from './state.js';
+import { LIMITS, SIDES, describe, within } from '../src/array.js';
 import { tally } from '../src/checks.js';
 import { MAX_HOLES } from '../src/handle.js';
 import { MAX_CHAMBERS, MAX_MARKS } from './scene.js';
@@ -68,15 +69,25 @@ function height(c) {
   const o = make('span', { className: 'note' });
   return live(o, () => { const h = actions.fitted(c)?.centreHeight; o.textContent = h == null ? '' : `Height at centre ${h.toFixed(1)} mm`; });
 }
-const markFields = (k) => [
-  ...(state.craniotomies.includes(k) ? [field('Shape', shapeBox(k))] : []),
+const markFields = (k) => (state.arrays.includes(k) ? arrayFields(k) : [
+  field('Shape', shapeBox(k)),
   field(k.shape === 'circle' ? 'Radius, mm' : 'Side, mm', number(`${labelOf(k)} size, mm`, () => k.size, (v) => { if (v > 0 && v <= 80) { k.size = v; actions.repaint(); } }, { step: 0.5, min: 0.5, live: true })),
   ...(k.shape === 'square' ? [field('Turn°', number(`${labelOf(k)} turn, degrees`, () => k.angle ?? 0, (v) => { k.angle = wrap(v); actions.repaint(); }, { step: 5, live: true }))] : []),
-  ...(state.craniotomies.includes(k) ? [cutBox(k)] : []),
-];
-function cutBox(k) {
-  const i = make('input', { type: 'checkbox', onchange: () => { if (i.checked) k.cut = true; else delete k.cut; syncAll(); actions.repaint(); } }); live(i, () => { i.checked = !!k.cut; });
-  return make('label', { className: 'check' }, i, 'Cut through the skull');
+  cutBox(k),
+]);
+const box = (text, get, set) => { const i = make('input', { type: 'checkbox', onchange: () => { set(i.checked); syncAll(); actions.repaint(); } }); live(i, () => { i.checked = get(); }); return make('label', { className: 'check' }, i, text); };
+const cutBox = (k) => box('Cut through the skull', () => !!k.cut, (on) => { if (on) k.cut = true; else delete k.cut; });
+function arrayFields(a) {
+  const put = (k, by, limits, whole) => (v) => { a[k] = within(whole ? Math.round(v) : v / by, limits); actions.repaint(); };
+  const value = (name, k, limits, { by = 1, ...more }) => number(`${labelOf(a)} ${name}`, () => a[k] * by, put(k, by, limits, by === 1 && limits === LIMITS.n), { min: limits[0] * by, ...more });
+  const side = make('select', { onchange: () => { a.wires = side.value; } }, ...SIDES.map((s) => new Option(s.replace('-', '−').toUpperCase(), s))); side.setAttribute('aria-label', `${labelOf(a)} side the wires leave from`); live(side, () => { side.value = a.wires; });
+  const about = make('span', { className: 'note' }); live(about, () => { about.textContent = describe(a); });
+  return [
+    field('Electrodes X', value('electrodes along X', 'nx', LIMITS.n, {})), field('Y', value('electrodes along Y', 'ny', LIMITS.n, {})),
+    field('Spacing, µm', value('spacing, micrometres', 'spacing', LIMITS.spacing, { by: 1000, step: 50 })), field('Length, mm', value('electrode length, mm', 'length', LIMITS.length, { step: 0.1 })),
+    field('Turn°', number(`${labelOf(a)} turn, degrees`, () => a.angle ?? 0, (v) => { a.angle = wrap(v); actions.repaint(); }, { step: 5, live: true })), field('Wire side', side),
+    box('Omit corners', () => !!a.omitCorners, (on) => { a.omitCorners = on; }), about,
+  ];
 }
 function shapeBox(k) {
   const s = make('select', { onchange: () => { k.size = s.value === 'square' ? k.size * 2 : k.size / 2; k.shape = s.value; closeMenu(); actions.repaint(); render(); } }, new Option('Circle', 'circle'), new Option('Square', 'square'));   // same width

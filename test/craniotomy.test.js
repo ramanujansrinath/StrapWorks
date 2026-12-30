@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
 import { conform, localFrame } from '../src/conform.js';
-import { arrayWarnings, covered, craniotomyWarnings, cutDepth, cutWall, placeInside, recess, sheet, withCraniotomies } from '../src/craniotomy.js';
-import { markFrame, onMark } from '../src/marks.js';
+import { arrayWarnings, covered, craniotomyWarnings, cutDepth, cutWall, placeInside, recess, withCraniotomies } from '../src/craniotomy.js';
+import { onMark } from '../src/marks.js';
+import { NEW_ARRAY, asArray, describe, electrodes, seat, soundArray } from '../src/array.js';
 import { severe, tally } from '../src/checks.js';
 import { dot, len, mad, mul, sub } from '../src/vec.js';
 
@@ -100,21 +101,37 @@ test('new arrays go into the craniotomy until it is full, without touching each 
     assert.equal(placeInside(s.cast, mark(0, 0, 2), { shape: 'square', size: 4, angle: 0 }, []), null);
   }
 });
-test('the sheet of an array lies on the skull, over a hole in the scan too', () => {        // half over its rim there is little bone to go by
-  for (const s of [whole, holed]) for (const a of [mark(0, 0, 4, 'square'), mark(7, 0, 6, 'square', 20)]) {
-    const g = sheet(s.cast, a, 0.35), { u, v } = markFrame(a); assert.ok(g.edge > 0 && g.edge < g.index.length && Math.max(...g.index) === g.positions.length / 3 - 1);
-    for (let i = 0; i < g.positions.length; i += 3) {
-      const p = [...g.positions.slice(i, i + 3)], d = sub(p, a.point); assert.ok(Math.max(Math.abs(dot(d, u)), Math.abs(dot(d, v))) < a.size / 2 + 1e-3);
-      const off = whole.cast(mad(p, a.normal, 5), mul(a.normal, -1)) - 5; assert.ok(off > (s === holed && a.size === 6 ? -0.8 : -0.1) && off < 0.5, `${off} mm above the bone`);
-    }
+const grid = (x, y, more = {}) => { const q = spot(x, y); return { ...NEW_ARRAY, point: q.point, normal: q.normal, ...more }; };
+test('an array has its electrodes on an even grid, and its size follows from them', () => {
+  assert.equal(electrodes(NEW_ARRAY).length, 96); assert.equal(describe(NEW_ARRAY), '96 electrodes, 4 × 4 × 1 mm');
+  assert.equal(describe({ ...NEW_ARRAY, nx: 12, ny: 8, omitCorners: false }), '96 electrodes, 4.8 × 3.2 × 1 mm');
+  assert.equal(electrodes({ ...NEW_ARRAY, omitCorners: false }).length, 100); assert.equal(electrodes({ ...NEW_ARRAY, nx: 2, ny: 2 }).length, 4);
+  const e = electrodes({ ...NEW_ARRAY, nx: 12, ny: 8, omitCorners: false }), near = e.map((p) => Math.min(...e.filter((q) => q !== p).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1]))));
+  assert.ok(near.every((x) => Math.abs(x - 0.4) < 1e-9) && e.every(([x, y]) => Math.abs(x) < 2.3 && Math.abs(y) < 1.5));
+});
+test('a 12 x 8 array is a rectangle for the warnings and for finding room', () => {
+  const k = { ...mark(0, 0, 4.4, 'square'), size: 4.4 }, a = grid(0, 0, { nx: 12, ny: 8 });
+  assert.deepEqual(arrayWarnings(whole.cast, [a], [k]), ['array 1: is not fully inside craniotomy 1']);
+  assert.deepEqual(arrayWarnings(whole.cast, [{ ...a, nx: 8, ny: 10 }], [k]), []);
+  assert.deepEqual(arrayWarnings(whole.cast, [a], [mark(0, 0, 3)]), []);                          // its corners are 2.9 mm out
+  const list = [], room = mark(0, 0, 10, 'square'); for (let f; (f = placeInside(whole.cast, room, a, list)) && list.length < 20;) list.push({ ...a, ...f });
+  assert.ok(list.length >= 3, `${list.length}`);
+});
+test('the base stands on the skull, or 1 mm under the bone', () => {
+  for (const s of [whole, holed]) {
+    const a = grid(0, 0), on = seat(s.cast, a, []), low = seat(s.cast, a, [{ ...mark(0, 0, 8), cut: true }]), up = (q) => dot(sub(q.point, a.point), a.normal);
+    assert.ok(!on.under && up(on) > -0.05 && up(on) < 0.15, `${up(on)}`); assert.ok(low.under && up(low) < -3.7 && up(low) > -5.7, `${up(low)}`);
   }
+});
+test('squares of older designs become arrays of the same size', () => {
+  const a = asArray({ shape: 'square', size: 4, angle: 15, point: [0, 0, 40], normal: [0, 0, 1] });
+  assert.ok(soundArray(a) && a.nx === 10 && a.angle === 15 && a.size === undefined); assert.deepEqual(asArray(a), a);
+  assert.ok(!soundArray({ ...a, nx: 0 }) && !soundArray({ ...a, ny: 2.5 }) && !soundArray({ ...a, spacing: undefined }) && !soundArray({ ...a, wires: 'up' }));
 });
 test('an array goes under the bone only when all of it is in a craniotomy that is cut', () => {
   const a = mark(1, 0, 4, 'square'), k = { ...mark(0, 0, 8), cut: true };
   for (const s of [whole, holed]) {
     const down = recess(s.cast, a, [k]); assert.ok(down > 3.7 && down < 5.5, `${down}`);                // 3 mm of bone or a little more, and 1 mm
-    const flat = sheet(s.cast, a, 0.35), low = sheet(s.cast, a, 0.35, down);
-    for (let i = 0; i < 9; i += 3) assert.ok(Math.abs(dot(sub([...flat.positions.slice(i, i + 3)], [...low.positions.slice(i, i + 3)]), a.normal) - down) < 1e-3);
     assert.equal(recess(s.cast, a, [{ ...k, cut: undefined }]), 0);
     assert.equal(recess(s.cast, mark(7, 0, 4, 'square'), [k]), 0);                                        // over the edge
     assert.equal(recess(s.cast, mark(20, 10, 4, 'square'), [k]), 0);
