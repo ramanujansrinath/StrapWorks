@@ -4,7 +4,7 @@ import { offAxis } from './components.js';
 import { grown, halfSize, halves, insideMark, markFrame } from './marks.js';
 import { add, sub, mul, mad, dot, len } from './vec.js';
 
-const THICKEST = 12, VOID = 2, USUAL = 3, UNDER = 1;          // bone is never thicker than this, mm; narrower gaps in it are voids, not its inside. Arrays are shown UNDER mm below it; USUAL: thickness where there is no bone to measure
+const THICKEST = 12, VOID = 2, USUAL = 3, UNDER = 0.5;          // bone is never thicker than this, mm; narrower gaps in it are voids, not its inside. The top of an array is shown UNDER mm below it; USUAL: thickness where there is no bone to measure
 /** Points of the outline, closed, at most `step` mm apart: [across u, across v]. */
 export function outline(k, step = 1) {
   const r = halfSize(k);
@@ -114,7 +114,7 @@ function through(cast, o, down, far) {
   }
   return [first, t];
 }
-/** How far below the outside of the skull to show an array: just under the bone when all of it is in craniotomies that are cut, else 0. */
+/** How far below the outside of the skull to show the top of an array: just under the bone when all of it is in craniotomies that are cut, else 0. */
 export function recess(cast, a, craniotomies) {
   const open = craniotomies.filter((k) => k.cut), edge = open.length ? onSkull(cast, a, outline(a, 0.5)) : [];
   if (!open.length || !within(edge, slack(open))) return 0;
@@ -123,10 +123,23 @@ export function recess(cast, a, craniotomies) {
   if (found.length < edge.length / 2) found = open.filter((k) => insideMark(k, a.point)).flatMap((k) => thick(k, onSkull(cast, k, outline(grown(k, 2), 1)))).sort((x, y) => x - y);      // the scan has a hole here: measure around it
   return (found[found.length >> 1] ?? USUAL) + UNDER;
 }
-/** Height of the underside of an array over its point: on the highest spot of the skull under it, or, under the bone, where the brain is. */
-export function arrayDepth(cast, a, craniotomies) {
-  const { n } = markFrame(a), down = recess(cast, a, craniotomies), high = onSkull(cast, a, [[0, 0], ...outline(a, 0.5)]).map((p) => dot(sub(p, a.point), n));
-  return { under: down > 0, height: down ? high.reduce((x, y) => x + y, 0) / high.length - down : Math.max(...high) };
+/** Height of the top of an array over its point when it is under the bone, else null. */
+export function arrayTop(cast, a, craniotomies) {
+  const { n } = markFrame(a), down = recess(cast, a, craniotomies); if (!down) return null;
+  const high = onSkull(cast, a, [[0, 0], ...outline(a, 0.5)]).map((p) => dot(sub(p, a.point), n));
+  return high.reduce((x, y) => x + y, 0) / high.length - down;
+}
+/** The outline of an array as a thin sheet on the skull. The first `edge` corners in the index are its border, w mm wide. */
+export function sheet(cast, a, w) {
+  const { n } = markFrame(a), lines = halves(a).map((r) => {
+    const b = Math.min(w, r / 2), m = Math.max(4, Math.min(40, Math.ceil(2 * r / 0.25)));
+    return [-r, ...Array.from({ length: m + 1 }, (_, i) => -r + b + 2 * (r - b) * i / m), r];
+  });
+  const [s, t] = lines.map((l) => l.length), border = [], inside = [], points = onSkull(cast, a, lines[0].flatMap((x) => lines[1].map((y) => [x, y])));
+  for (let i = 0; i < s - 1; i++) for (let j = 0; j < t - 1; j++) {
+    const q = i * t + j; (i && j && i < s - 2 && j < t - 2 ? inside : border).push(q, q + t, q + t + 1, q, q + t + 1, q + 1);
+  }
+  return { positions: new Float32Array(points.flatMap((p) => mad(p, n, 0.1))), index: [...border, ...inside], edge: border.length };
 }
 
 /** How deep to cut, below the point of the marking: through the bone, wherever it curves to, and never to the far side of the head. */
