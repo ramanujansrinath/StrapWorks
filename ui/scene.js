@@ -2,11 +2,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { about, severe } from '../src/checks.js';
-import { markFrame, halfSize } from '../src/marks.js';
+import { BASE, electrodes, seat } from '../src/array.js';
+import { cutDepth, cutWall, sheet } from '../src/craniotomy.js';
+import { halves, markFrame, halfSize } from '../src/marks.js';
 import postMesh from '../src/post-mesh.json';
 import { fromHead } from '../src/up.js';
 import { mad, dot, cross, unit } from '../src/vec.js';
-import { $, deg, marks, state, view } from './state.js';
+import { $, deg, state, view } from './state.js';
 
 // ---------- scene ----------
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -29,43 +31,83 @@ export const redraw = () => { dirty = true; };
 controls.addEventListener('change', redraw);
 
 export const boneMat = new THREE.MeshStandardMaterial({ color: '#e6dcc3', roughness: 0.85, side: THREE.DoubleSide });
-let boneMesh = null;
-export function setBone(geometry) {
+let boneMesh = null, boneCast = null;
+const wallMat = new THREE.MeshStandardMaterial({ color: '#d3c39d', roughness: 0.9, side: THREE.DoubleSide }), holes = new THREE.Group(), walls = new Map(); scene.add(holes);
+const arrays = new THREE.Group(), models = new Map(); scene.add(arrays);
+const [baseMat, baseLit, electrodeMat] = ['#5b9c95', '#22d3be', '#4a5560'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
+const sheetMats = [[0, 0.36, 0.33], [0.47, 0.58, 0.46]].map((c) => new THREE.MeshStandardMaterial({ color: new THREE.Color(...c), roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));      // border, inside
+const needle = new THREE.CylinderGeometry(0.04, 0.008, 1, 6).rotateX(Math.PI / 2).translate(0, 0, -0.5);       // 1 mm long, down from the base
+/** cast: of the same skull, for the sides of holes cut through it. */
+export function setBone(geometry, cast) {
+  boneCast = cast; renew(walls, holes, []); renew(models, arrays, []);
   if (boneMesh) { scene.remove(boneMesh); boneMesh.geometry.dispose(); }
   geometry.computeVertexNormals(); boneMesh = new THREE.Mesh(geometry, boneMat); boneMesh.visible = view.skull; scene.add(boneMesh);
 }
 export function showBone(shown, clear) {
   view.skull = shown; view.clear = clear; if (boneMesh) boneMesh.visible = shown;
-  boneMat.transparent = clear; boneMat.opacity = clear ? 0.35 : 1; boneMat.depthWrite = !clear; boneMat.needsUpdate = true; paint(); redraw();
+  boneMat.transparent = clear; boneMat.opacity = clear ? 0.35 : 1; boneMat.depthWrite = !clear; boneMat.needsUpdate = true; holes.visible = shown; models.forEach((m) => { m.visible = shown || !m.userData.flat; });
+  Object.assign(wallMat, { transparent: clear, opacity: boneMat.opacity, depthWrite: !clear, needsUpdate: true }); paint(); redraw();
 }
 
-// Craniotomies and arrays are painted onto the skull in its shader, so they follow the bone exactly.
+// Craniotomies are painted onto the skull in its shader, so they follow the bone exactly. Arrays are outlined by a thin sheet on it; where it is cut away they are models under the bone.
 export const MAX_MARKS = 24;
 const vecs = (T) => ({ value: Array.from({ length: MAX_MARKS }, () => new T()) });
-const markUniforms = { kP: vecs(THREE.Vector4), kN: vecs(THREE.Vector3), kU: vecs(THREE.Vector3), kS: vecs(THREE.Vector2), kCount: { value: 0 } };
+const markUniforms = { kP: vecs(THREE.Vector4), kN: vecs(THREE.Vector3), kU: vecs(THREE.Vector3), kS: vecs(THREE.Vector3), kCount: { value: 0 } };
 boneMat.onBeforeCompile = (s) => {
   Object.assign(s.uniforms, markUniforms);
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-    varying vec3 vW; uniform vec4 kP[${MAX_MARKS}]; uniform vec3 kN[${MAX_MARKS}]; uniform vec3 kU[${MAX_MARKS}]; uniform vec2 kS[${MAX_MARKS}];
+    varying vec3 vW; uniform vec4 kP[${MAX_MARKS}]; uniform vec3 kN[${MAX_MARKS}]; uniform vec3 kU[${MAX_MARKS}]; uniform vec3 kS[${MAX_MARKS}];
     uniform int kCount;`)
     .replace('#include <color_fragment>', `#include <color_fragment>
     for (int i = 0; i < ${MAX_MARKS}; i++) { if (i >= kCount) break;
-      vec3 d = vW - kP[i].xyz; float r = kP[i].w; if (abs(dot(d, kN[i])) > r + 8.0) continue;
+      vec3 d = vW - kP[i].xyz; float r = kP[i].w, h = dot(d, kN[i]), cut = kS[i].z; if (cut > 0.0 ? h < -cut || h > 6.0 : abs(h) > r + 8.0) continue;
       vec2 q = vec2(dot(d, kU[i]), dot(d, cross(kN[i], kU[i])));
-      float e = (mod(kS[i].x, 2.0) < 0.5 ? length(q) : max(abs(q.x), abs(q.y))) - r;          // <0 inside
-      vec3 c = kS[i].x > 1.5 ? vec3(0.0, 0.36, 0.33) : vec3(0.22, 0.12, 0.62);
+      float e = (kS[i].x < 0.5 ? length(q) : max(abs(q.x), abs(q.y))) - r;          // <0 inside
+      if (cut > 0.0) { if (e < 0.0) discard; e -= kS[i].y > 0.5 ? 0.7 : 0.35; if (h < -3.0 - r * r / 40.0) continue; }        // its line then runs around the hole
+      vec3 c = vec3(0.22, 0.12, 0.62);
       float w = kS[i].y > 0.5 ? 0.7 : 0.35, on = e < -w ? 0.4 : e < 0.0 ? 1.0 : 0.0;
       diffuseColor.rgb = mix(diffuseColor.rgb, c, on); if (on > 0.0) diffuseColor.a = max(diffuseColor.a, 0.75); }`);
 };
+/** Meshes by what they are made from (JSON), made again only for those that changed. */
+function renew(have, group, wanted, build) {
+  const now = new Set(wanted.map((k) => JSON.stringify(k)));
+  for (const [key, m] of have) if (!now.has(key)) { m.geometry.dispose(); m.children.forEach((c) => c.dispose()); group.remove(m); have.delete(key); }
+  for (const key of now) if (!have.has(key) && boneCast) { const m = build(JSON.parse(key)); have.set(key, m); group.add(m); }
+}
+const form = ({ shape, size, angle, point, normal }) => ({ shape, size, angle, point, normal });
+/** The sides of the holes. */
+const paintWalls = () => renew(walls, holes, state.craniotomies.filter((k) => k.cut).map(form), (k) => {
+  const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(cutWall(boneCast, k), 3)); b.computeVertexNormals(); return new THREE.Mesh(b, wallMat);
+});
+/** What the model of an array is made from. */
+const recipe = (a) => ({ ...grid(a), lit: a === view.selected || a === view.hot, cuts: state.craniotomies.filter((k) => k.cut).map((k) => ({ ...form(k), cut: true })) });
+const grid = ({ shape, angle, point, normal, nx, ny, spacing, length, omitCorners }) => ({ shape, angle, point, normal, nx, ny, spacing, length, omitCorners });
+function arraySheet(a) {
+  const g = sheet(boneCast, a, a.lit ? 0.7 : 0.35), b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(g.positions, 3)); b.setIndex(g.index); b.computeVertexNormals();
+  b.addGroup(0, g.edge, 0); b.addGroup(g.edge, g.index.length - g.edge, 1); const m = new THREE.Mesh(b, sheetMats); m.userData.flat = true; m.visible = view.skull; return m;
+}
+function arrayModel(a) {
+  const s = seat(boneCast, a, a.cuts); if (!s) return arraySheet(a);
+  const [x, y] = halves(a), at = electrodes(a), one = new THREE.Matrix4();
+  const m = new THREE.Mesh(new THREE.BoxGeometry(2 * x, 2 * y, BASE).translate(0, 0, BASE / 2), a.lit ? baseLit : baseMat), pins = new THREE.InstancedMesh(needle, electrodeMat, at.length);
+  at.forEach(([p, q], i) => pins.setMatrixAt(i, one.makeScale(1, 1, a.length).setPosition(p, q, 0))); pins.raycast = () => {};
+  m.quaternion.setFromRotationMatrix(one.makeBasis(...[s.u, s.v, s.n].map((v) => new THREE.Vector3(...v)))); m.position.set(...s.point); m.add(pins); m.updateMatrixWorld(true);
+  return m;
+}
+const modelOf = (a) => models.get(JSON.stringify(recipe(a)));
+const paintArrays = () => renew(models, arrays, state.arrays.map(recipe), arrayModel);
+/** The first array a ray meets: { o, t: its distance }, or null. */
+export function arrayHit(ray) { const h = ray.intersectObjects([...models.values()].filter((m) => m.visible), false)[0]; return h ? { o: state.arrays.find((a) => modelOf(a) === h.object), t: h.distance } : null; }
 export function paintMarks() {
-  const all = marks();
+  const all = state.craniotomies;
   all.forEach((k, i) => {
     const { n, u } = markFrame(k), lit = k === view.selected || k === view.hot;
     markUniforms.kP.value[i].set(...k.point, halfSize(k)); markUniforms.kN.value[i].set(...n); markUniforms.kU.value[i].set(...u);
-    markUniforms.kS.value[i].set((k.shape === 'circle' ? 0 : 1) + (i < state.craniotomies.length ? 0 : 2), lit ? 1 : 0);
+    markUniforms.kS.value[i].set(k.shape === 'circle' ? 0 : 1, lit ? 1 : 0, k.cut ? cutDepth(k) : 0);
   });
+  paintArrays(); paintWalls();
   markUniforms.kCount.value = all.length; redraw();
 }
 
@@ -126,12 +168,12 @@ export function draw(m) {
 
   const r = p.holeDiameter / 2, R = p.csinkDiameter / 2, k = Math.tan(p.csinkAngle / 2 / deg), z0 = p.footThickness - (R - r) / k;
   const lathe = new THREE.LatheGeometry([[r, 0], [r, z0], [R, p.footThickness]].map(([x, y]) => new THREE.Vector2(x, y)), 40).rotateX(Math.PI / 2);
-  const holes = [...m.feet, ...m.free].flatMap((f) => f.holes);
-  for (const h of holes) {
+  const drilled = [...m.feet, ...m.free].flatMap((f) => f.holes);
+  for (const h of drilled) {
     const o = new THREE.Mesh(lathe, holeMat);
     o.quaternion.setFromUnitVectors(Z, new THREE.Vector3(...h.normal)); o.position.set(...h.point); part.add(o);
   }
-  const cuts = holes.map((h) => [h.point, h.normal, -1.5, r, z0, k, p.footThickness + 0.8]);
+  const cuts = drilled.map((h) => [h.point, h.normal, -1.5, r, z0, k, p.footThickness + 0.8]);
   for (const c of m.components) for (const q of c.screwAxes) {      // angled holes of a pedestal base
     const s = c.screws.diameter / 2, long = c.height / dot(q.dir, c.axis);
     cuts.push([q.point, q.dir, -c.drop - 5, s, 1e6, 0, long + 1]);

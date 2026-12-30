@@ -4,10 +4,11 @@ Design titanium implants that conform to a skull, from a CT scan (STL). Place he
 
 ## Work in progress
 
-- Punch craniotomies through the skull, on or off for each one
 - Adjustable height of headposts, chambers and pedestal bases
 - Draw wires on the skull
 - Show screws: a blue model screw with a cruciform head in every strap hole
+- Right-click a screw in that view to remove it
+- Import a brain model along with the skull, and set the arrays on its surface
 - Import your own hardware (STEP), including your own post
 
 ## Install
@@ -35,7 +36,8 @@ The app works out which way the head is lying. If it gets that wrong, set **Top 
 - **Headposts, chambers and pedestal bases:** any mix; position, tilt, turn, straps of their own
 - **Their straps:** number, angle, screw holes, gap before the first hole, between holes and before the last
 - **Free-standing straps:** straight, anywhere on the skull; position, angle, screw holes, spacing. They join whatever they overlap
-- **Craniotomies and arrays:** circles and squares marked on the skull; size, turn. Only marks, nothing is checked against them
+- **Craniotomies:** circles and squares marked on the skull; size, turn, drawn only or cut through. You get a warning for any metal on one, unless it is fully inside a chamber's opening. The warnings never stop an export. If the scan already has a craniotomy, draw one over it to have it checked too
+- **Arrays:** a 1 mm base with electrodes; number along each side, spacing, electrode length, with or without corners, turn, and the side the wires leave from (saved for when wires can be drawn, not shown yet). The size is worked out from these: 10 x 10 at 400 µm is 4 x 4 mm. Shown as an outline on the skull; inside a craniotomy that is cut through, as a 3D model with its top 0.5 mm under the bone. You get a warning for any array that is not fully inside a craniotomy
 - **Dimensions:** strap thickness and width, headpost base diameter and height, fillet where straps meet components
 - **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter. Defaults suit VOI 2.7 mm titanium cortical screws with a 2.4 mm cruciform head (TI ST 270.07A, 270.08A)
 - **Fit:** clearance to bone, minimum bone thickness, how tight a valley to span

@@ -22,9 +22,9 @@ export function soundSite(cast, p, up, room, reach = room) {
   return ring(room / 2, 1.5 + room / 8, 1.5) && ring(room, 2 + room / 4, 2) && (reach <= room || ring((room + reach) / 2, reach / 2, 3) && ring(reach, 0.7 * reach, 3)) ? f : null;
 }
 
-/** Was this design made on this skull? Everything in it then stands on the bone: for skulls whose file has a new name. */
+/** Was this design made on this skull? Everything built then stands on the bone: for skulls whose file has a new name. */
 export function sitsOn(cast, { components, straps, craniotomies, arrays }) {
-  const all = [...components, ...straps, ...craniotomies, ...arrays];
+  const all = components.length + straps.length ? [...components, ...straps] : [...craniotomies, ...arrays];        // a marking may be over a hole
   return all.length > 0 && all.every(({ point, normal }) => { const d = cast(mad(point, unit(normal), 5), mul(unit(normal), -1), 10); return d !== null && Math.abs(d - 5) < 0.3; });
 }
 

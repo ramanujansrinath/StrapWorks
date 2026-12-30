@@ -280,7 +280,8 @@ function anchor(cast, comps) {
     const d = cast(mad(mid, up, 80), mul(up, -1), 160);
     if (d !== null) return localFrame(cast, mad(mid, up, 80 - d), up);
   } catch { /* a hole in the middle: use the first component */ }
-  return localFrame(cast, comps[0].point, comps[0].axis);
+  // Over a craniotomy that is already in the scan, the bone around it tells.
+  for (const radius of [8, 13, 18, 24]) try { return localFrame(cast, comps[0].point, comps[0].axis, radius); } catch (e) { if (radius === 24) throw e; }
 }
 
 /**
