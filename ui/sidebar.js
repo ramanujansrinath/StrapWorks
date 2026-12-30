@@ -1,6 +1,7 @@
 // The list of components on the right, and the options menu that a right click opens on the canvas.
 import { P, $, NAMES, actions, capital, checks, isMark, isStrap, labelOf, legOf, legs, state, view, wrap } from './state.js';
 import { LIMITS, SIDES, describe, within } from '../src/array.js';
+import { TOPS, turns } from '../src/headstages.js';
 import { tally } from '../src/checks.js';
 import { MAX_HOLES } from '../src/handle.js';
 import { MAX_CHAMBERS, MAX_MARKS } from './scene.js';
@@ -65,6 +66,15 @@ function lockBox(c) {
   const i = make('input', { type: 'checkbox', onchange: () => { c.lock = i.checked; syncAll(); } }); live(i, () => { i.checked = !!c.lock; });
   return make('label', { className: 'check' }, i, 'Keep direction while moving');
 }
+/** The pedestal of the arrays on a pedestal base, and what is on top of that: only shown, never exported. */
+function pedestalFields(c) {
+  if (c.type !== 'pedestal') return [];
+  const redo = () => { actions.update(); render(); }, flag = (k) => [() => !!c[k], (on) => { if (on) c[k] = true; else delete c[k]; }];
+  const top = make('select', { onchange: () => { if (top.value) c.top = top.value; else { delete c.top; delete c.topUp; } redo(); } }, new Option('Nothing', ''), ...Object.entries(TOPS).map(([k, t]) => new Option(t.name, k)));
+  top.setAttribute('aria-label', `${labelOf(c)}: on top of the pedestal`); live(top, () => { top.value = c.top ?? ''; });
+  const show = (on) => { if (on) Object.assign(c, { pedestal: true, top: c.top ?? 'cap' }); else for (const k of ['pedestal', 'pedestalUp', 'topUp']) delete c[k]; };
+  return [box('Show pedestal', () => !!c.pedestal, show, redo), ...(c.pedestal ? [make('div', { className: 'fields' }, field('On top', top), ...(turns(c.top) ? [box('Quarter turn', ...flag('topTurned'), () => actions.update())] : []))] : [])];
+}
 function height(c) {
   const o = make('span', { className: 'note' });
   return live(o, () => { const h = actions.fitted(c)?.centreHeight; o.textContent = h == null ? '' : `Height at centre ${h.toFixed(1)} mm`; });
@@ -75,7 +85,7 @@ const markFields = (k) => (state.arrays.includes(k) ? arrayFields(k) : [
   ...(k.shape === 'square' ? [field('Turn°', number(`${labelOf(k)} turn, degrees`, () => k.angle ?? 0, (v) => { k.angle = wrap(v); actions.repaint(); }, { step: 5, live: true }))] : []),
   cutBox(k),
 ]);
-const box = (text, get, set) => { const i = make('input', { type: 'checkbox', onchange: () => { set(i.checked); syncAll(); actions.repaint(); } }); live(i, () => { i.checked = get(); }); return make('label', { className: 'check' }, i, text); };
+const box = (text, get, set, then = () => actions.repaint()) => { const i = make('input', { type: 'checkbox', onchange: () => { set(i.checked); syncAll(); then(); } }); live(i, () => { i.checked = get(); }); return make('label', { className: 'check' }, i, text); };
 const cutBox = (k) => box('Cut through the skull', () => !!k.cut, (on) => { if (on) k.cut = true; else delete k.cut; });
 function arrayFields(a) {
   const put = (k, by, limits, whole) => (v) => { a[k] = within(whole ? Math.round(v) : v / by, limits); actions.repaint(); };
@@ -146,7 +156,7 @@ function item(o) {
     if (isMark(o)) body.append(make('div', { className: 'fields' }, ...markFields(o)));
     else if (isStrap(o)) body.append(make('div', { className: 'fields' }, ...freeFields(o)));
     else {
-      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...(o.type === 'post' ? [] : [height(o)]));
+      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...pedestalFields(o), ...(o.type === 'post' ? [] : [height(o)]));
       if (o.feet.length) body.append(strapTable(o));
       body.append(make('div', { className: 'row' }, button('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), ...(o.feet.length > 1 ? [button('Space evenly', () => spaceEvenly(o))] : [])));
     }
@@ -183,7 +193,7 @@ function openMenu(e, title, ...nodes) {
 const entry = (text, act, disabled = false) => make('button', { className: 'entry', textContent: text, disabled, onclick: () => { closeMenu(); act(); } });
 export function objectMenu(e, o) {
   const more = isMark(o) ? [make('div', { className: 'fields' }, ...markFields(o))] : isStrap(o) ? [make('div', { className: 'fields' }, ...freeFields(o))] : [
-    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
+    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...pedestalFields(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
     entry('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), entry('Space straps evenly', () => spaceEvenly(o), o.feet.length < 2), entry('Look along it', () => actions.along(o)),
   ];
   openMenu(e, capital(labelOf(o)), ...more, entry('Duplicate', () => actions.duplicate(o), full(sectionOf(o))), entry('Remove', () => actions.remove(o)));

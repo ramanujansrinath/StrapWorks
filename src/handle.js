@@ -1,8 +1,13 @@
-// What dragging does to a free strap: { point, normal, angle, holes, interHoleGap? }, see design.js. Pure, no DOM.
+// What dragging does to a free strap: { point, normal, angle, holes, interHoleGap? }, see design.js, and to what slides on an axis. Pure, no DOM.
 import { angleZero, localFrame, strapArcs } from './conform.js';
 import { add, sub, mul, mad, dot, cross, len, unit, reject } from './vec.js';
 
 export const MAX_HOLES = 12;
+/** How far along an axis (unit) from `base` a line of sight passes closest to it. Null when looking almost along the axis. */
+export function alongAxis(base, axis, eye, dir) {
+  const d = unit(dir), k = dot(d, axis), w = sub(eye, base);
+  return 1 - k * k < 0.1 ? null : (dot(w, axis) - k * dot(w, d)) / (1 - k * k);
+}
 /** Direction a strap points in from its middle. */
 export function heading({ normal, angle }) {
   const n = unit(normal), x = angleZero(n), t = angle * Math.PI / 180;

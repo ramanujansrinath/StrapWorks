@@ -1,13 +1,16 @@
 // The 3D view: skull, markings and the fitted design. Knows nothing about the mouse or the panels.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { about, severe } from '../src/checks.js';
 import { BASE, electrodes, seat } from '../src/array.js';
+import { TOPS, turnedBy, wheelOutline } from '../src/headstages.js';
 import { cutDepth, cutWall, sheet } from '../src/craniotomy.js';
 import { halves, markFrame, halfSize } from '../src/marks.js';
+import arrayPedestal from '../src/array-pedestal.json';
 import postMesh from '../src/post-mesh.json';
 import { fromHead } from '../src/up.js';
-import { mad, dot, cross, unit } from '../src/vec.js';
+import { mad, mul, dot, cross, unit } from '../src/vec.js';
 import { $, deg, state, view } from './state.js';
 
 // ---------- scene ----------
@@ -145,6 +148,21 @@ function metal(color) {
 const LAYERS = 4, layered = (color) => Array.from({ length: LAYERS }, (_, i) => Object.assign(metal(color), i ? { polygonOffset: true, polygonOffsetFactor: -i, polygonOffsetUnits: -4 * i } : {}));
 const PLAIN = layered('#8fa6c0'), WARN = layered('#e0a35c'), BAD = layered('#d9695f'), HOT = layered('#5f93d6');
 const holeMat = new THREE.MeshStandardMaterial({ color: '#6f859d', metalness: 0.2, roughness: 0.6, side: THREE.DoubleSide });
+// The pedestal of the arrays, shown on a pedestal base: only for looks, it is in no export.
+const pedestalParts = [['body', '#a3a7ab', 0.3, 0.42], ['face', '#efe9d6', 0, 0.8], ['pads', '#b08d3c', 0.5, 0.45]].map(([k, color, metalness, roughness]) => {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arrayPedestal[k].positions, 3)); g.setIndex(arrayPedestal[k].index); g.computeVertexNormals();
+  return [g, new THREE.MeshStandardMaterial({ color, metalness, roughness, side: THREE.DoubleSide })];
+});
+const [black, darker, silver] = [['#33363a', 0.55], ['#1d1f22', 0.7], ['#c4c8cc', 0.5]].map(([color, roughness]) => new THREE.MeshStandardMaterial({ color, roughness }));
+/** The cap or headstage on it: [geometry, material] of each piece, made once. */
+const tops = Object.fromEntries(Object.entries(TOPS).map(([key, { box, plate, wheel: w }]) => {
+  const ring = w.smooth ? new THREE.CylinderGeometry(w.radius, w.radius, w.to - w.from, 96).rotateX(Math.PI / 2).translate(0, 0, (w.from + w.to) / 2)
+    : new THREE.ExtrudeGeometry(new THREE.Shape(wheelOutline(w.radius).map(([x, y]) => new THREE.Vector2(x, y))), { depth: w.to - w.from, bevelEnabled: false }).translate(0, 0, w.from);
+  if (!box) return [key, [[ring, darker]]];
+  const [l, b, h] = box, line = key === 'w' ? 2 : 0, inside = line ? 0 : 0.5;           // the W has a light line near its lower edge, the E a light plate
+  return [key, [[ring, darker], [new RoundedBoxGeometry(l, b, h - inside, 4, 1.2).translate(0, 0, w.to + (h + inside) / 2), black],        // starts inside the plate: level with it, the two flicker
+    [new RoundedBoxGeometry(l + 0.1, b + 0.1, plate, 2, 0.25).translate(0, 0, w.to + line + plate / 2), silver]]];
+}));
 export const part = new THREE.Group(); scene.add(part);
 
 let drawn = null;
@@ -159,6 +177,11 @@ export function draw(m) {
   m.freeMeshes.forEach((g, i) => mesh(buffer(g), { kind: 'free', free: i }));
   m.bodies.forEach((g, i) => mesh(buffer(g), { kind: 'body', comp: i }));
   m.components.forEach((c, i) => {
+    const { pedestal, top } = state.components[i] ?? {}, onTop = tops[top] ?? [];
+    if (c.type === 'pedestal' && pedestal) for (const [g, material] of [...pedestalParts, ...onTop]) {
+      const o = new THREE.Mesh(g, material), k = onTop.findIndex((t) => t[0] === g);
+      Object.assign(o.userData, { kind: 'body', comp: i, looks: true, lift: k < 0 ? 'pedestalUp' : 'topUp', spins: k === 0 }); part.add(o);      // the wheel is the first piece
+    }
     if (c.type !== 'post') return;
     const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(postMesh.positions, 3)); b.setIndex(postMesh.index);
     // The shader works in skull coordinates, so the points themselves are moved. Turn 0: flat front away from 90 degrees.
@@ -185,15 +208,27 @@ export function draw(m) {
   const open = m.components.filter((c) => c.bore);
   holeUniforms.boreCount.value = open.length;
   open.forEach((c, i) => { holeUniforms.boreP.value[i].set(...c.base, c.bore - 0.03); holeUniforms.boreN.value[i].set(...c.axis); });
-  part.updateMatrixWorld(true);        // so it can be grabbed before the next frame is drawn
+  stand();
   paint(); redraw();
+}
+/** Puts the pedestals and what is on them at the height they are lifted to. */
+export function stand() {
+  for (const o of part.children) {
+    const { comp, lift, spins } = o.userData, c = drawn?.components[comp], s = state.components[comp];
+    if (!lift || !c || !s) continue;
+    const top = lift === 'topUp', up = s.topUp ?? 0, a = top ? ((s.topTurned ? 90 : 0) + (spins ? turnedBy(up) : 0)) / deg : 0;
+    const x = mad(mul(c.xref, Math.cos(a)), cross(c.axis, c.xref), Math.sin(a));
+    o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...[x, cross(c.axis, x), c.axis].map((v) => new THREE.Vector3(...v))));
+    o.position.set(...mad(c.base, c.axis, c.height + (s.pedestalUp ?? 0) + (top ? up : 0)));
+  }
+  part.updateMatrixWorld(true); redraw();        // so it can be grabbed before the next frame is drawn
 }
 /** Colours by warning and by what the pointer is on; plain while the skull is hidden. */
 export function paint() {
   if (!drawn) return;
   for (const o of part.children) {
-    const { kind, leg, comp, free } = o.userData;
-    if (!kind) continue;
+    const { kind, leg, comp, free, looks } = o.userData;
+    if (!kind || looks) continue;
     const label = (kind === 'strap' ? drawn.feet[leg] : kind === 'free' ? drawn.free[free] : drawn.components[comp]).label;
     const w = drawn.warnings.filter((t) => (kind !== 'body' ? about(label, t) : t.startsWith(`${label}:`)));
     const hot = (view.hot && view.hot === (kind === 'free' ? state.straps[free] : state.components[comp])) || (kind === 'strap' && view.hotLeg === leg);
