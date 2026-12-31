@@ -1,19 +1,20 @@
 // The design format: what the app saves as NAME.design.json. Pure.
 //
 //   { app: 'strapworks', version: 3, skull: { name, scale, up? },
-//     components: [{ type: 'post' | 'chamber' | 'pedestal', point, normal, tilt: [a, b], turn, feet: [...], lock?, pedestal?, top?, topTurned?, pedestalUp?, topUp? }],
+//     components: [{ type: 'post' | 'chamber' | 'pedestal', point, normal, tilt: [a, b], turn, feet: [...], height?, lock?, pedestal?, top?, topTurned?, pedestalUp?, topUp? }],
 //     straps: [{ point, normal, angle, holes, interHoleGap? }], craniotomies: [...], arrays: [...], params }
 //
 // skull.up: where the top of the head points in the file, '+z' if missing, see up.js.
 // point: on the skull. normal: of the skull there. tilt: degrees away from it. turn: degrees about the component's own axis.
 // feet (the component's own straps, in the app): { angle, holes, firstGap?, interHoleGap?, lastGap? }. lock: keep the direction while moving.
+// height (chambers and pedestal bases): mm, only if it differs from the usual one, see components.js. That of headposts is params.hubHeight.
 // pedestal (pedestal bases): show the pedestal of the arrays on it, see scripts/array_pedestal.py. Only for looks.
 // top: its cap or a headstage on that, see headstages.js. topTurned: by a quarter turn.
 // pedestalUp, topUp: mm that they are shown lifted off what they stand on.
 // straps: free-standing, straight, belonging to no component. point: their middle. angle: degrees about the normal. interHoleGap: mm.
 // craniotomies: markings on the skull, see marks.js. arrays: see array.js. params: only values that differ from DEFAULTS in conform.js.
 import { asArray, soundArray } from './array.js';
-import { tilted, tiltOf } from './components.js';
+import { HEIGHTS, tilted, tiltOf } from './components.js';
 import { UPS } from './up.js';
 import { len, sub, unit } from './vec.js';
 
@@ -34,6 +35,8 @@ export function checked(j) {
   for (const c of j.components) {
     if (!TYPES.includes(c.type)) throw new Error(`it contains an unknown component, "${c.type}"`);
     if (!triple(c.point) || !triple(c.normal) || !Array.isArray(c.tilt) || !Number.isFinite(c.turn) || !Array.isArray(c.feet)) throw new Error(`the file is damaged: a ${c.type} is incomplete`);
+    const [low, high] = HEIGHTS[c.type] ?? [];
+    if (low && c.height !== undefined && !(c.height >= low && c.height <= high)) throw new Error(`it has a ${c.type} that is not ${low} to ${high} mm high`);
   }
   for (const k of [...j.craniotomies, ...j.arrays]) if (!triple(k.point) || !triple(k.normal) || (k.shape !== 'grid' && !(k.size > 0))) throw new Error('the file is damaged: a marking is incomplete');
   j.arrays = j.arrays.map(asArray);
@@ -43,6 +46,6 @@ export function checked(j) {
 
 /** A design in the current format -> what conform() takes. */
 export const fitInputs = ({ components, params, straps = [] }) => ({
-  components: components.map((c) => ({ type: c.type, point: c.point, axis: tilted(c.normal, c.tilt), turn: c.turn, feet: c.feet })), params,
+  components: components.map((c) => ({ type: c.type, point: c.point, axis: tilted(c.normal, c.tilt), turn: c.turn, feet: c.feet, ...(c.height !== undefined && HEIGHTS[c.type] ? { height: c.height } : {}) })), params,
   straps: straps.map(({ normal, ...s }) => ({ ...s, axis: normal })),
 });

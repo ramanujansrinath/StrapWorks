@@ -613,7 +613,11 @@ def misplaced_parts(body, d, underside):
         rest = parts[:k] + parts[k + 1:]
         wall = [p for r in ([10.7] if c['bore'] else [0.5, 3.0, 9.2]) for p in ring(r, 16)
                 if not near(posts(d), np.array([p, p + c['height'] * a]), wide + 1.5).any() and not near(rest, np.array([p, p + c['height'] * a]), 1).any()]
-        lines = [(p, a) for p in wall]
+        def drilled(p):                                       # does the line run into a leaning screw hole? The taller the part, the closer they get to its axis
+            z = np.linspace(-low, c['height'], 40)[:, None]
+            return any((np.linalg.norm(p + z * a - np.array(q['point'], float) - z / float(np.array(q['dir']) @ a) * np.array(q['dir'], float), axis=1)
+                        < c['screws']['diameter'] / 2 / float(np.array(q['dir']) @ a) + 0.2).any() for q in c['screwAxes'])
+        lines = [(p, a) for p in wall if not drilled(p)]
         for got, foot in zip(crossings(body, lines, -low - 3, c['height'] + 2), crossings(underside, lines, -low - 3, 1)):
             bad += len(got) != 2 or not foot or abs(got[0] - foot[-1]) > 0.03 or abs(got[1] - c['height']) > 0.01
         if c['bore']:

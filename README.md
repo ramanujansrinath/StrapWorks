@@ -4,7 +4,6 @@ Design titanium implants that conform to a skull, from a CT scan (STL). Place he
 
 ## Work in progress
 
-- Adjustable height of headposts, chambers and pedestal bases
 - Draw wires on the skull
 - Show screws: a blue model screw with a cruciform head in every strap hole
 - Right-click a screw in that view to remove it
@@ -33,13 +32,13 @@ The app works out which way the head is lying. If it gets that wrong, set **Top 
 
 ## What you can customize
 
-- **Headposts, chambers and pedestal bases:** any mix; position, tilt, turn, straps of their own
+- **Headposts, chambers and pedestal bases:** any mix; position, tilt, turn, height, straps of their own. Each chamber (8 to 40 mm) and pedestal base (3 to 12 mm) has its own height; its groove or screw holes stay in place as seen from the top
 - **Their straps:** number, angle, screw holes, gap before the first hole, between holes and before the last
 - **Free-standing straps:** straight, anywhere on the skull; position, angle, screw holes, spacing. They join whatever they overlap
 - **Craniotomies:** circles and squares marked on the skull; size, turn, drawn only or cut through. You get a warning for any metal on one, unless it is fully inside a chamber's opening. The warnings never stop an export. If the scan already has a craniotomy, draw one over it to have it checked too
 - **Arrays:** a 1 mm base with electrodes; number along each side, spacing, electrode length, with or without corners, turn, and the side the wires leave from (saved for when wires can be drawn, not shown yet). The size is worked out from these: 10 x 10 at 400 µm is 4 x 4 mm. Shown as an outline on the skull; inside a craniotomy that is cut through, as a 3D model with its top 0.5 mm under the bone. You get a warning for any array that is not fully inside a craniotomy
 - **Array pedestal:** "Show pedestal" on a pedestal base shows the one the arrays connect to (off by default). Height, flange and neck are the published ones for a 128-channel CerePort, the rest is estimated from a photo. It is never exported. On top of it: the cap, or a CerePlex E, E256 or W headstage, at their published sizes (the screw wheels and the cap are estimates). Drag the pedestal, or what is on it, up to lift it off and down to put it back; drag the base to move everything
-- **Dimensions:** strap thickness and width, headpost base diameter and height, fillet where straps meet components
+- **Dimensions:** strap thickness and width, headpost base diameter and height (the height is also in the options of a headpost, and shared by all of them), fillet where straps meet components
 - **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter. Defaults suit VOI 2.7 mm titanium cortical screws with a 2.4 mm cruciform head (TI ST 270.07A, 270.08A)
 - **Fit:** clearance to bone, minimum bone thickness, how tight a valley to span
 

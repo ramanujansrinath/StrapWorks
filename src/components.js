@@ -17,6 +17,17 @@ export const SPECS = {
   },
 };
 
+/** Lowest and highest that each may be made, mm. Lower: the groove of a chamber would meet the straps; higher: the screw holes of a pedestal base would run into each other. */
+export const HEIGHTS = { chamber: [8, 40], pedestal: [3, 12] };
+/** The most that can be entered for either tilt, degrees. */
+export const MOST_TILT = 45;
+/** A part at another height than usual. What is mounted on it still fits: the groove and the screw holes stay where they are from the top. */
+export function sized(type, height = SPECS[type].height) {
+  const s = SPECS[type], more = height - s.height;
+  if (!more) return s;
+  return { ...s, height, wall: s.wall.map(([r, z]) => [r, z + more]), screws: s.screws && { ...s.screws, radius: s.screws.radius - more * Math.tan(s.screws.tilt * Math.PI / 180) } };
+}
+
 /** Axis of a part from the skull normal and two tilt angles in degrees. */
 export function tilted(normal, [a, b] = [0, 0]) {
   const n = unit(normal), u = unit(reject(Math.abs(n[0]) < 0.95 ? [1, 0, 0] : [0, 1, 0], n)), v = cross(n, u);

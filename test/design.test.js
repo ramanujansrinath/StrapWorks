@@ -34,6 +34,7 @@ test('files that cannot be used are refused in plain words', () => {
   no({ ...now, params: undefined }, /dimensions are missing/); no({ ...now, components: [{ ...now.components[0], point: null }] }, /post is incomplete/);
   no({ ...now, components: null }, /list is missing/); no({ ...now, arrays: {} }, /list is missing/);
   no({ ...now, components: [...now.components, { type: 'robot' }] }, /unknown component, "robot"/);
+  for (const height of [0, 100, null, 'x']) no({ ...now, components: [{ ...now.components[0], type: 'chamber', height }] }, /chamber that is not 8 to 40 mm high/);
   no({ ...now, arrays: [{ size: 3 }] }, /marking is incomplete/);
   no({ ...now, straps: [{}] }, /strap is incomplete/);
 });
