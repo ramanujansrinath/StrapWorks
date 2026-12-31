@@ -10,10 +10,10 @@ import { arrayWarnings, craniotomyWarnings, placeInside, withCraniotomies } from
 import { findPlace, guessUp, sitsOn, skullSized, startPlace } from '../src/place.js';
 import { about, severe, tally } from '../src/checks.js';
 import { UPS, fromHead, topOf } from '../src/up.js';
-import { clearAngle, moved, stretch } from '../src/handle.js';
+import { alongAxis, clearAngle, moved, stretch } from '../src/handle.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
 import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, labelOf, legs, marks, state, view, wrap } from './state.js';
-import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, renderer, resize, setBone, setUp, showBone, arrayHit } from './scene.js';
+import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, stand, renderer, resize, setBone, setUp, showBone, arrayHit } from './scene.js';
 import { badges, closeMenu, forget, make, objectMenu, render, reveal, skullMenu, strapMenu, syncAll } from './sidebar.js';
 
 let skull = null, skullInfo = null, skullBytes = null, shown = null;
@@ -172,11 +172,11 @@ function endAt(f, p) {
   const [a, b] = [f.startCentre, f.endCentre].map((q) => len(sub(p, q))), long = len(sub(f.endCentre, f.startCentre)) + P().footWidth;
   return Math.min(a, b) < Math.min(6, long / 4) ? (a < b ? 0 : 1) : null;
 }
-/** What the pointer is on: a component (and which strap), a free strap (and which end), a marking, or null. */
+/** What the pointer is on: a component (and which strap, or which part that lifts off it), a free strap (and which end), a marking, or null. */
 function target() {
   const a = arrayAt(), p = partHit(), h = p && a && len(sub(p.point, ray.ray.origin.toArray())) > a.t ? null : p;
   if (h?.kind === 'free') return { o: state.straps[h.free], leg: null, end: endAt(shown.free[h.free], h.point) };
-  if (h) return { o: state.components[h.comp], leg: h.kind === 'strap' ? h.leg : null };
+  if (h) return { o: state.components[h.comp], leg: h.kind === 'strap' ? h.leg : null, lift: h.lift };
   const k = a?.o ?? markAt(boneHit()?.point) ?? markOverHole();
   return k ? { o: k, leg: null } : null;
 }
@@ -202,6 +202,12 @@ function onScreen(p) {
   const b = renderer.domElement.getBoundingClientRect(), s = new THREE.Vector3(...p).project(camera);
   return [b.left + (s.x + 1) / 2 * b.width, b.top + (1 - s.y) / 2 * b.height];
 }
+const LIFT = 60;               // mm, the furthest that a pedestal is lifted off its base, or what is on it off the pedestal
+/** How far up its axis the pointer is, in mm from anywhere. Seen from above, up is up on the screen. */
+function liftAt(c, e, flat) {
+  if (!flat) return alongAxis(c.base, c.axis, ray.ray.origin.toArray(), ray.ray.direction.toArray());
+  return -e.clientY * 2 * Math.tan(camera.fov / 2 / deg) * len(sub(camera.position.toArray(), c.base)) / renderer.domElement.clientHeight;
+}
 let drag = null, press = null, right = null;
 const el = renderer.domElement, still = (a, e) => a && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 4;
 el.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -220,6 +226,8 @@ el.addEventListener('pointerdown', (e) => {
     const f = fittedStrap(t.o), [x, y] = onScreen(f.ends[t.end]);        // that end is pulled, the other one stays
     drag = { mode: 'end', o: t.o, dx: x - e.clientX, dy: y - e.clientY, fixed: f.ends[1 - t.end], toEnd: t.end === 1, least: Math.min(2, t.o.holes) }; return;
   }
+  const on = t.lift && fitted(t.o);
+  if (on) { const flat = liftAt(on, e) === null; drag = { mode: 'lift', o: t.o, on, part: t.lift, flat, from: (t.o[t.lift] ?? 0) - liftAt(on, e, flat) }; return; }
   const [x, y] = onScreen(t.o.point);                  // things can be grabbed well above the skull: move by the offset on screen
   drag = { mode: isMark(t.o) ? 'mark' : 'move', o: t.o, dx: x - e.clientX, dy: y - e.clientY };
 }, { capture: true });
@@ -227,18 +235,24 @@ el.addEventListener('pointermove', (e) => {
   if (!drag) {
     if (e.buttons) return;
     aim(e); const t = target(), leg = t?.leg ?? null, o = leg === null ? t?.o ?? null : null;
-    el.style.cursor = t ? (t.end != null ? 'crosshair' : 'grab') : '';
+    el.style.cursor = t ? (t.end != null ? 'crosshair' : t.lift ? 'ns-resize' : 'grab') : '';
     if (leg !== view.hotLeg || o !== view.hot) { view.hotLeg = leg; view.hot = o; hover(); }
     return;
   }
   if (press && still(press, e)) return;
-  press = null; el.style.cursor = 'grabbing';
+  press = null; el.style.cursor = drag.mode === 'lift' ? 'ns-resize' : 'grabbing';
   const c = drag.o;
   if (drag.mode === 'swing') {
     aim(e); const a = pointerAngle(c);
     if (a === null || drag.from === null) { drag.from ??= a; return; }
     drag.f.angle = Math.round(wrap(drag.start + a - drag.from) * 10) / 10;
     syncAll(); update(true); return;
+  }
+  if (drag.mode === 'lift') {
+    aim(e); const at = liftAt(drag.on, e, drag.flat); if (at === null) return;
+    const up = Math.max(0, Math.min(LIFT, drag.from + at));
+    if (up) c[drag.part] = Math.round(up * 100) / 100; else delete c[drag.part];
+    stand(); return;
   }
   aim({ clientX: e.clientX + drag.dx, clientY: e.clientY + drag.dy });
   const h = drag.mode === 'end' ? boneHit() : overHole(c); if (!h) return;
@@ -254,7 +268,7 @@ el.addEventListener('pointermove', (e) => {
 });
 const drop = () => {
   if (!drag) return;
-  const refit = drag.mode !== 'mark' && !press;
+  const refit = !['mark', 'lift'].includes(drag.mode) && !press;
   drag = null; controls.enabled = true; el.style.cursor = '';
   if (refit) update(false);
 };
