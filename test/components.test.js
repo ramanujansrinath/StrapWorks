@@ -4,7 +4,7 @@ import { Skull } from '../src/skull.js';
 import { syntheticSkull } from '../src/synthetic.js';
 import { DEFAULTS, localFrame } from '../src/conform.js';
 import { fitPost as conform } from './one-post.js';
-import { placeHoles, offAxis } from '../src/components.js';
+import { HEIGHTS, SPECS, placeHoles, offAxis, screwAxes, sized } from '../src/components.js';
 import { footMesh } from '../src/preview.js';
 import { sub, dot, len } from '../src/vec.js';
 
@@ -43,6 +43,21 @@ test('a foot that stops beside a pedestal base is run into it', () => {
   assert.ok(foot.endArc >= foot.holes[1].arc);
   assert.equal(d.components[1].screwAxes.length, 8);
   for (const a of d.components[1].screwAxes) assert.ok(Math.abs(Math.acos(dot(a.dir, d.components[1].axis)) * 180 / Math.PI - 15) < 1e-6);
+});
+
+test('another height: groove and screw holes stay in place as seen from the top, and nothing else of the fit changes', () => {
+  assert.equal(sized('chamber'), SPECS.chamber); assert.equal(sized('pedestal', 4.775), SPECS.pedestal);
+  const top = (c) => c.wall.map(([r, z]) => [r, c.height - z]).flat(), frame = { base: [0, 0, 0], axis: [0, 0, 1], xref: [1, 0, 0] };
+  const exits = (c) => screwAxes({ ...c, ...frame }).flatMap(({ point: p, dir: u }) => [0, 1].map((k) => p[k] + u[k] * c.height / u[2]));
+  for (const h of HEIGHTS.chamber) { near(top(sized('chamber', h)), top(SPECS.chamber)); assert.ok(Math.min(...sized('chamber', h).wall.map((w) => w[1])) > DEFAULTS.footThickness + DEFAULTS.filletRadius); }
+  for (const h of HEIGHTS.pedestal) {
+    const c = sized('pedestal', h); near(exits(c), exits(SPECS.pedestal));
+    assert.ok(2 * c.screws.radius * Math.sin(Math.PI / 8) > c.screws.diameter + 1, 'metal between the holes at the bottom');
+  }
+  const parts = (a, b) => [at('chamber', 0, 21, a), at('pedestal', 0, -24, b)], was = run(parts()), d = run(parts({ height: 25 }, { height: 9 }));
+  assert.deepEqual(d.components.map((c) => c.height), [4.775, 25, 9]); near(d.components[1].base, was.components[1].base);
+  assert.deepEqual(d.feet.map((x) => x.holes.map((q) => q.point)), was.feet.map((x) => x.holes.map((q) => q.point)));
+  assert.ok(Math.abs(d.components[2].centreHeight - was.components[2].centreHeight - 9 + 4.775) < 0.01);
 });
 
 test('a part no foot reaches is reported; with none, nothing changes', () => {

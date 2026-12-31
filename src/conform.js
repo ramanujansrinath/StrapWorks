@@ -8,7 +8,7 @@
 // therefore never have nearly coincident undersides, which is what breaks CAD booleans.
 // No component is special: posts, chambers and pedestal bases are one list, feet are optional.
 // Free straps belong to no component: straight, round at both ends, joined to whatever they overlap.
-import { SPECS, inBore, offAxis, placeAnyHoles, placeHoles, screwAxes } from './components.js';
+import { inBore, offAxis, placeAnyHoles, placeHoles, screwAxes, sized } from './components.js';
 import { add, sub, mul, mad, dot, cross, len, unit, reject } from './vec.js';
 
 export const DEFAULTS = {
@@ -265,7 +265,7 @@ function inpaint(rho, known, n) {
 
 // A component's own "feet" are called straps in everything the user reads.
 /** Fixed sizes of a component. A post's own shape sits on a plain round base ("hub") that follows the skull. */
-const specOf = (type, P) => (type !== 'post' ? SPECS[type] : {
+const specOf = ({ type, height }, P) => (type !== 'post' ? sized(type, height) : {
   name: 'headpost', radius: P.hubDiameter / 2, bore: 0, height: P.hubHeight, wall: [[P.hubDiameter / 2, P.hubHeight]], screws: null,
   // what a screwdriver has to get past: [top, radius], from the bottom up
   stack: [[P.hubHeight, P.hubDiameter / 2], [P.hubHeight + P.postBaseHeight, P.postDiameter / 2], [P.hubHeight + P.postHeight, P.postShaftDiameter / 2]],
@@ -316,8 +316,9 @@ const TOO_FAR = 'the design reaches too far around the head to share one surface
 
 /**
  * @param cast  skull raycaster
- * @param components  [{ type: 'post' | 'chamber' | 'pedestal', point, axis, turn?, feet? }], in any order and number.
+ * @param components  [{ type: 'post' | 'chamber' | 'pedestal', point, axis, turn?, height?, feet? }], in any order and number.
  *   point: on the skull. axis: unit, outward. turn: degrees about the axis.
+ *   height: mm, of a chamber or pedestal base, see components.js; a headpost's is options.hubHeight.
  *   feet: [{ angle, holes, firstGap?, interHoleGap?, lastGap? }], angles in degrees about the axis, unaffected by turn.
  *   Where screws compete for room, those of components further down the list give way.
  * @param straps  free straps: [{ point, axis, angle, holes, interHoleGap? }]. point: the middle, on the skull. angle: as for feet.
@@ -346,7 +347,7 @@ function conformOnce(cast, components, options, straps, grow, need) {
   const P = { ...DEFAULTS, ...options }, w2 = P.footWidth / 2, many = several(components, straps);
   const parts = components.map((c) => {
     const axis = unit(c.axis), t = (c.turn ?? 0) * Math.PI / 180, u = angleZero(axis);
-    return { type: c.type, ...specOf(c.type, P), point: c.point, axis, turn: c.turn ?? 0, xref: add(mul(u, Math.cos(t)), mul(cross(axis, u), Math.sin(t))) };
+    return { type: c.type, ...specOf(c, P), point: c.point, axis, turn: c.turn ?? 0, xref: add(mul(u, Math.cos(t)), mul(cross(axis, u), Math.sin(t))) };
   });
   const isPost = (c) => c.type === 'post', posts = parts.filter(isPost), others = parts.filter((c) => !isPost(c));
   parts.forEach((c, k) => { c.label = `${c.name} ${parts.slice(0, k + 1).filter((x) => x.type === c.type).length}`; });

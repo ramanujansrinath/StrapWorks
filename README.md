@@ -4,7 +4,6 @@ Design titanium implants that conform to a skull, from a CT scan (STL). Place he
 
 ## Work in progress
 
-- Adjustable height of headposts, chambers and pedestal bases
 - Draw wires on the skull
 - Show screws: a blue model screw with a cruciform head in every strap hole
 - Right-click a screw in that view to remove it
@@ -33,7 +32,7 @@ The app works out which way the head is lying. If it gets that wrong, set **Top 
 
 ## What you can customize
 
-- **Headposts, chambers and pedestal bases:** any mix; position, tilt, turn, straps of their own
+- **Headposts, chambers and pedestal bases:** any mix; position, tilt, turn, height, straps of their own. Each chamber (8 to 40 mm) and pedestal base (3 to 12 mm) has its own height; its groove or screw holes stay in place as seen from the top
 - **Their straps:** number, angle, screw holes, gap before the first hole, between holes and before the last
 - **Free-standing straps:** straight, anywhere on the skull; position, angle, screw holes, spacing. They join whatever they overlap
 - **Craniotomies:** circles and squares marked on the skull; size, turn, drawn only or cut through. You get a warning for any metal on one, unless it is fully inside a chamber's opening. The warnings never stop an export. If the scan already has a craniotomy, draw one over it to have it checked too

@@ -5,6 +5,7 @@ import { TOPS, turns } from '../src/headstages.js';
 import { tally } from '../src/checks.js';
 import { MAX_HOLES } from '../src/handle.js';
 import { DEFAULTS } from '../src/conform.js';
+import { HEIGHTS, MOST_TILT, SPECS } from '../src/components.js';
 import { MAX_CHAMBERS, MAX_MARKS } from './scene.js';
 
 export const SECTIONS = [
@@ -27,8 +28,8 @@ const live = (o, sync) => { o.dataset.sync = ''; o.sync = sync; sync(); return o
 const round = (x) => (x == null ? '' : Math.round(x * 100) / 100);
 
 /** A number field. live: applies while typing. blank: may be empty, set(undefined). */
-function number(name, get, set, { step = 1, min, blank = false, live: now = false, off, hint } = {}) {
-  const i = make('input', { type: 'number', step }); i.setAttribute('aria-label', name); if (min !== undefined) i.min = min;
+function number(name, get, set, { step = 1, min, max, blank = false, live: now = false, off, hint } = {}) {
+  const i = make('input', { type: 'number', step }); i.setAttribute('aria-label', name); if (min !== undefined) i.min = min; if (max !== undefined) i.max = max;
   const show = () => { i.value = round(get()); };
   live(i, () => { if (i !== document.activeElement) show(); i.disabled = !!off?.(); i.placeholder = round(hint?.()); });
   const read = () => {
@@ -58,7 +59,7 @@ const field = (text, ...inputs) => make('label', { className: 'field' }, make('s
 const button = (text, onclick, disabled = false) => make('button', { textContent: text, onclick, disabled });
 
 // ---------- what can be set on each thing ----------
-const tiltField = (c, i) => number(`${labelOf(c)} tilt ${i + 1}, degrees`, () => Math.round(c.tilt[i] * 10) / 10, (v) => { c.tilt[i] = Math.max(-50, Math.min(50, v)); actions.update(true); }, { live: true });
+const tiltField = (c, i) => number(`${labelOf(c)} tilt ${i + 1}, degrees`, () => Math.round(c.tilt[i] * 10) / 10, (v) => { c.tilt[i] = within(v, [-MOST_TILT, MOST_TILT]); actions.update(true); }, { live: true, min: -MOST_TILT, max: MOST_TILT });
 const direction = (c) => [
   field('Tilt°', tiltField(c, 0), tiltField(c, 1)),
   ...(c.type === 'chamber' ? [] : [field('Turn°', number(`${labelOf(c)} turn, degrees`, () => c.turn, (v) => { c.turn = wrap(v); actions.update(true); }, { step: 5, live: true }))]),
@@ -67,12 +68,13 @@ function lockBox(c) {
   const i = make('input', { type: 'checkbox', onchange: () => { c.lock = i.checked; syncAll(); } }); live(i, () => { i.checked = !!c.lock; });
   return make('label', { className: 'check' }, i, 'Keep direction while moving');
 }
-/** The height of the headposts' round base, the same setting as under Dimensions: all headposts share it. */
-function postFields(c) {
-  if (c.type !== 'post') return [];
-  const i = number(`${labelOf(c)} base height, mm`, () => P().hubHeight, (v) => { if (!(v > 0)) return; if (v === DEFAULTS.hubHeight) delete state.params.hubHeight; else state.params.hubHeight = v; actions.update(); }, { step: 0.1, min: 0.1 });
-  const f = field('Base height, mm', i); f.title = 'The same for all headposts, also under Dimensions';
-  return [make('div', { className: 'fields' }, f)];
+/** Height of a chamber or pedestal base, each its own; or of the round base of the headposts, which all share it: the same setting as under Dimensions. */
+function heightField(c) {
+  const post = c.type === 'post', [usual, o, k] = post ? [DEFAULTS.hubHeight, state.params, 'hubHeight'] : [SPECS[c.type].height, c, 'height'], limits = HEIGHTS[c.type] ?? [0.1, Infinity];
+  const set = (v) => { if (!(v > 0)) return; v = within(v, limits); if (v === usual) delete o[k]; else o[k] = v; actions.update(); };
+  const f = field(post ? 'Base height, mm' : 'Height, mm', number(`${labelOf(c)} ${post ? 'base ' : ''}height, mm`, () => o[k] ?? usual, set, { step: post ? 0.1 : 0.5, min: limits[0], ...(post ? {} : { max: limits[1] }) }));
+  f.title = post ? 'The same for all headposts, also under Dimensions' : `${limits[0]} to ${limits[1]} mm`;
+  return make('div', { className: 'fields' }, f);
 }
 /** The pedestal of the arrays on a pedestal base, and what is on top of that: only shown, never exported. */
 function pedestalFields(c) {
@@ -164,7 +166,7 @@ function item(o) {
     if (isMark(o)) body.append(make('div', { className: 'fields' }, ...markFields(o)));
     else if (isStrap(o)) body.append(make('div', { className: 'fields' }, ...freeFields(o)));
     else {
-      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...postFields(o), ...pedestalFields(o), ...(o.type === 'post' ? [] : [height(o)]));
+      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), heightField(o), ...pedestalFields(o), ...(o.type === 'post' ? [] : [height(o)]));
       if (o.feet.length) body.append(strapTable(o));
       body.append(make('div', { className: 'row' }, button('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), ...(o.feet.length > 1 ? [button('Space evenly', () => spaceEvenly(o))] : [])));
     }
@@ -201,7 +203,7 @@ function openMenu(e, title, ...nodes) {
 const entry = (text, act, disabled = false) => make('button', { className: 'entry', textContent: text, disabled, onclick: () => { closeMenu(); act(); } });
 export function objectMenu(e, o) {
   const more = isMark(o) ? [make('div', { className: 'fields' }, ...markFields(o))] : isStrap(o) ? [make('div', { className: 'fields' }, ...freeFields(o))] : [
-    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...postFields(o), ...pedestalFields(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
+    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), heightField(o), ...pedestalFields(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
     entry('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), entry('Space straps evenly', () => spaceEvenly(o), o.feet.length < 2), entry('Look along it', () => actions.along(o)),
   ];
   openMenu(e, capital(labelOf(o)), ...more, entry('Duplicate', () => actions.duplicate(o), full(sectionOf(o))), entry('Remove', () => actions.remove(o)));
