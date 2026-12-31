@@ -13,7 +13,7 @@ import { UPS, fromHead, topOf } from '../src/up.js';
 import { alongAxis, clearAngle, moved, stretch } from '../src/handle.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
 import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, labelOf, legs, marks, state, view, wrap } from './state.js';
-import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, stand, renderer, resize, setBone, setUp, showBone, arrayHit } from './scene.js';
+import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, stand, renderer, resize, setBone, setUp, showBone, arrayHit, asModels } from './scene.js';
 import { badges, closeMenu, forget, make, objectMenu, render, reveal, skullMenu, strapMenu, syncAll } from './sidebar.js';
 
 let skull = null, skullInfo = null, skullBytes = null, shown = null;
@@ -519,7 +519,7 @@ $('export').onclick = async () => {
 
 // ---------- start ----------
 render(); paramTable(); resize();
-window.designer = { state, view, checks, camera, controls, onScreen, get shown() { return shown; }, get busy() { return busy; } };   // for testing
+window.designer = { state, view, checks, camera, controls, onScreen, asModels, get shown() { return shown; }, get busy() { return busy; } };   // for testing
 (async () => {
   try {
     const names = await (await fetch('/api/skulls')).json();

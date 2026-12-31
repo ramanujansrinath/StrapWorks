@@ -101,6 +101,8 @@ function arrayModel(a) {
 }
 const modelOf = (a) => models.get(JSON.stringify(recipe(a)));
 const paintArrays = () => renew(models, arrays, state.arrays.map(recipe), arrayModel);
+/** For each array, whether it is shown as a model and not just outlined. */
+export const asModels = () => state.arrays.map((a) => !modelOf(a)?.userData.flat);
 /** The first array a ray meets: { o, t: its distance }, or null. */
 export function arrayHit(ray) { const h = ray.intersectObjects([...models.values()].filter((m) => m.visible), false)[0]; return h ? { o: state.arrays.find((a) => modelOf(a) === h.object), t: h.distance } : null; }
 export function paintMarks() {

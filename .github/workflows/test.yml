@@ -1,15 +1,21 @@
 name: Tests
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]      # other branches are tested by their pull request, or by hand under Actions
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:              # a newer push to the same pull request replaces a run that is still going
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  unit:
+  unit:         # fitting, warnings, markings, design files; those on real skulls are skipped, the scans are not published
+    name: Fitting and design rules
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -21,6 +27,7 @@ jobs:
       - run: npm test
 
   export:       # a synthetic skull, so no scan is needed
+    name: STEP and STL of the reference designs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -34,3 +41,34 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Export the reference designs as STEP and STL, and check them
         run: python scripts/check_designs.py --step
+
+  random:
+    name: STL of random designs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13', cache: pip }
+      - run: npm ci
+      - run: pip install -r requirements.txt
+      - run: python scripts/stress.py --stl
+
+  app:          # opens a skull, places things, saves, opens again and exports, as a person would
+    name: The app in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13', cache: pip }
+      - run: sudo apt-get update && sudo apt-get install -y libgl1 libxrender1
+      - run: npm ci
+      - run: pip install -r requirements.txt
+      - run: npx playwright-core install --with-deps chromium-headless-shell
+      - run: npm run test:app
+        env: { PYTHON: python }
