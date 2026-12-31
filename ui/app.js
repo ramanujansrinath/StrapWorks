@@ -359,6 +359,7 @@ function paramTable() {
       if (v === DEFAULTS[k]) delete state.params[k]; else state.params[k] = v;
       syncAll(); update();
     };
+    i.dataset.sync = ''; i.sync = () => { if (i !== document.activeElement) i.value = P()[k]; };        // some can be set in the sidebar too
     row.append(l, i); return row;
   }));
 }

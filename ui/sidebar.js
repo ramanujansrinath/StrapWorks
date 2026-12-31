@@ -4,6 +4,7 @@ import { LIMITS, SIDES, describe, within } from '../src/array.js';
 import { TOPS, turns } from '../src/headstages.js';
 import { tally } from '../src/checks.js';
 import { MAX_HOLES } from '../src/handle.js';
+import { DEFAULTS } from '../src/conform.js';
 import { MAX_CHAMBERS, MAX_MARKS } from './scene.js';
 
 export const SECTIONS = [
@@ -65,6 +66,13 @@ const direction = (c) => [
 function lockBox(c) {
   const i = make('input', { type: 'checkbox', onchange: () => { c.lock = i.checked; syncAll(); } }); live(i, () => { i.checked = !!c.lock; });
   return make('label', { className: 'check' }, i, 'Keep direction while moving');
+}
+/** The height of the headposts' round base, the same setting as under Dimensions: all headposts share it. */
+function postFields(c) {
+  if (c.type !== 'post') return [];
+  const i = number(`${labelOf(c)} base height, mm`, () => P().hubHeight, (v) => { if (!(v > 0)) return; if (v === DEFAULTS.hubHeight) delete state.params.hubHeight; else state.params.hubHeight = v; actions.update(); }, { step: 0.1, min: 0.1 });
+  const f = field('Base height, mm', i); f.title = 'The same for all headposts, also under Dimensions';
+  return [make('div', { className: 'fields' }, f)];
 }
 /** The pedestal of the arrays on a pedestal base, and what is on top of that: only shown, never exported. */
 function pedestalFields(c) {
@@ -156,7 +164,7 @@ function item(o) {
     if (isMark(o)) body.append(make('div', { className: 'fields' }, ...markFields(o)));
     else if (isStrap(o)) body.append(make('div', { className: 'fields' }, ...freeFields(o)));
     else {
-      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...pedestalFields(o), ...(o.type === 'post' ? [] : [height(o)]));
+      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...postFields(o), ...pedestalFields(o), ...(o.type === 'post' ? [] : [height(o)]));
       if (o.feet.length) body.append(strapTable(o));
       body.append(make('div', { className: 'row' }, button('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), ...(o.feet.length > 1 ? [button('Space evenly', () => spaceEvenly(o))] : [])));
     }
@@ -193,7 +201,7 @@ function openMenu(e, title, ...nodes) {
 const entry = (text, act, disabled = false) => make('button', { className: 'entry', textContent: text, disabled, onclick: () => { closeMenu(); act(); } });
 export function objectMenu(e, o) {
   const more = isMark(o) ? [make('div', { className: 'fields' }, ...markFields(o))] : isStrap(o) ? [make('div', { className: 'fields' }, ...freeFields(o))] : [
-    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...pedestalFields(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
+    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...postFields(o), ...pedestalFields(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
     entry('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), entry('Space straps evenly', () => spaceEvenly(o), o.feet.length < 2), entry('Look along it', () => actions.along(o)),
   ];
   openMenu(e, capital(labelOf(o)), ...more, entry('Duplicate', () => actions.duplicate(o), full(sectionOf(o))), entry('Remove', () => actions.remove(o)));
