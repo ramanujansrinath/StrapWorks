@@ -78,6 +78,7 @@ function heightField(c) {
 }
 /** The pedestal of the arrays on a pedestal base, and what is on top of that: only shown, never exported. */
 function pedestalFields(c) {
+  if (c.type === 'chamber') return [box('Show cap', () => !!c.cap, (on) => { if (on) c.cap = true; else { delete c.cap; delete c.capUp; } }, () => actions.update())];
   if (c.type !== 'pedestal') return [];
   const redo = () => { actions.update(); render(); }, flag = (k) => [() => !!c[k], (on) => { if (on) c[k] = true; else delete c[k]; }];
   const top = make('select', { onchange: () => { if (top.value) c.top = top.value; else { delete c.top; delete c.topUp; } redo(); } }, new Option('Nothing', ''), ...Object.entries(TOPS).map(([k, t]) => new Option(t.name, k)));

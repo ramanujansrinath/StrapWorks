@@ -11,6 +11,7 @@
 // pedestal (pedestal bases): show the pedestal of the arrays on it, see scripts/array_pedestal.py. Only for looks.
 // top: its cap or a headstage on that, see headstages.js. topTurned: by a quarter turn.
 // pedestalUp, topUp: mm that they are shown lifted off what they stand on.
+// cap?, capUp? (chambers): the same for a chamber's cap, see scripts/chamber_cap.py.
 // straps: free-standing, straight, belonging to no component. point: their middle. angle: degrees about the normal. interHoleGap: mm.
 // craniotomies: markings on the skull, see marks.js. arrays: see array.js. params: only values that differ from DEFAULTS in conform.js.
 import { asArray, soundArray } from './array.js';
