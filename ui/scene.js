@@ -15,7 +15,7 @@ import { anyTurn, backedOut, headTop, isOut, pedestalScrews } from '../src/screw
 import { wirePath } from '../src/wire.js';
 import chamberCap from '../src/chamber-cap.json';
 import postMesh from '../src/post-mesh.json';
-import { fromHead } from '../src/up.js';
+import { axesOf, fromHead } from '../src/up.js';
 import { mad, mul, dot, cross, unit } from '../src/vec.js';
 import { $, deg, legs, state, view } from './state.js';
 
@@ -58,18 +58,36 @@ export function showBone(shown, clear) {
   Object.assign(wallMat, { transparent: clear, opacity: boneMat.opacity, depthWrite: !clear, needsUpdate: true }); paint(); redraw();
 }
 
+// The safe area is painted on the skull in the same way, from its map: how far inside it each place is, and how high the bone is there.
+const areaUniforms = { aMap: { value: null }, aOn: { value: 0 }, aFrom: { value: new THREE.Vector4() }, aX: { value: new THREE.Vector3() }, aY: { value: new THREE.Vector3() }, aZ: { value: new THREE.Vector3() } };
+export function setArea(a) {
+  areaUniforms.aMap.value?.dispose(); areaUniforms.aMap.value = null;
+  if (a) {
+    const half = THREE.DataUtils.toHalfFloat, data = new Uint16Array(a.edge.length * 4);
+    a.edge.forEach((e, k) => { data[4 * k] = half(e); data[4 * k + 1] = half(Number.isNaN(a.height[k]) ? -900 : a.top - a.height[k]); });
+    const t = new THREE.DataTexture(data, a.nx, a.ny, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; areaUniforms.aMap.value = t;
+    areaUniforms.aFrom.value.set(a.x0, a.y0, a.step, a.top); axesOf(a.up).forEach((v, i) => areaUniforms[['aX', 'aY', 'aZ'][i]].value.set(...v));
+  }
+  paintArea();
+}
+export function paintArea() { areaUniforms.aOn.value = areaUniforms.aMap.value && (view.area || view.held) ? 1 : 0; redraw(); }
+
 // Craniotomies are painted onto the skull in its shader, so they follow the bone exactly. Arrays are outlined by a thin sheet on it; where it is cut away they are models under the bone.
 export const MAX_MARKS = 24;
 const vecs = (T) => ({ value: Array.from({ length: MAX_MARKS }, () => new T()) });
 const markUniforms = { kP: vecs(THREE.Vector4), kN: vecs(THREE.Vector3), kU: vecs(THREE.Vector3), kS: vecs(THREE.Vector3), kCount: { value: 0 } };
 boneMat.onBeforeCompile = (s) => {
-  Object.assign(s.uniforms, markUniforms);
+  Object.assign(s.uniforms, markUniforms, areaUniforms);
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
     varying vec3 vW; uniform vec4 kP[${MAX_MARKS}]; uniform vec3 kN[${MAX_MARKS}]; uniform vec3 kU[${MAX_MARKS}]; uniform vec3 kS[${MAX_MARKS}];
-    uniform int kCount;`)
+    uniform int kCount; uniform sampler2D aMap; uniform float aOn; uniform vec4 aFrom; uniform vec3 aX; uniform vec3 aY; uniform vec3 aZ;`)
     .replace('#include <color_fragment>', `#include <color_fragment>
+    if (aOn > 0.5) {
+      vec2 q = (vec2(dot(vW, aX), dot(vW, aY)) - aFrom.xy) / aFrom.z, size = vec2(textureSize(aMap, 0)); vec2 a = texture2D(aMap, (q + 0.5) / size).rg;       // a.g: below the top of the map
+      if (all(greaterThan(q, vec2(0.0))) && all(lessThan(q, size - 1.0)) && a.r > 0.0 && abs(aFrom.w - dot(vW, aZ) - a.g) < 2.5) {
+        float on = a.r < 0.6 ? 0.9 : 0.3; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.50, 0.22), on); diffuseColor.a = max(diffuseColor.a, 0.6); } }
     for (int i = 0; i < ${MAX_MARKS}; i++) { if (i >= kCount) break;
       vec3 d = vW - kP[i].xyz; float r = kP[i].w, h = dot(d, kN[i]), cut = kS[i].z; if (cut > 0.0 ? h < -cut || h > 6.0 : abs(h) > r + 8.0) continue;
       vec2 q = vec2(dot(d, kU[i]), dot(d, cross(kN[i], kU[i])));

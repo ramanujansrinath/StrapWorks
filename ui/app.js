@@ -8,6 +8,7 @@ import { halfSize, insideMark, onMark } from '../src/marks.js';
 import { NEW_ARRAY } from '../src/array.js';
 import { arrayWarnings, craniotomyWarnings, placeInside, withCraniotomies } from '../src/craniotomy.js';
 import { findPlace, guessUp, sitsOn, skullSized, startPlace } from '../src/place.js';
+import { depths, fitsIn, inArea, intoArea, roomFor, safeArea } from '../src/area.js';
 import { about, severe, tally } from '../src/checks.js';
 import { UPS, fromHead, topOf } from '../src/up.js';
 import { alongAxis, clearAngle, moved, stretch } from '../src/handle.js';
@@ -15,10 +16,10 @@ import { isOut, setScrew, withoutScrews } from '../src/screws.js';
 import { COLORS, NEW_WIDTH, partAt, wireWarnings } from '../src/wire.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
 import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, isWire, labelOf, legs, marks, state, view, wrap } from './state.js';
-import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, stand, renderer, resize, setBone, setUp, showBone, arrayHit, asModels, paintScrews, paintWires, pathOf, screwHit, wireHit, wirePaths } from './scene.js';
+import { boneMat, camera, controls, draw, look, paint, paintMarks, part, paintArea, redraw, setArea, stand, renderer, resize, setBone, setUp, showBone, arrayHit, asModels, paintScrews, paintWires, pathOf, screwHit, wireHit, wirePaths } from './scene.js';
 import { badges, closeMenu, forget, make, objectMenu, render, reveal, screwMenu, skullMenu, strapMenu, syncAll } from './sidebar.js';
 
-let skull = null, skullInfo = null, skullBytes = null, shown = null;
+let skull = null, skullInfo = null, skullBytes = null, shown = null, area = null;      // area: where components may be, see area.js
 /** A direction in the head's own axes (side, back, up) -> file coordinates. */
 const head = (v) => fromHead(skullInfo.up, v);
 
@@ -61,7 +62,11 @@ function checkMarks() {
   if (!shown) return;
   const gone = new Set(), all = { ...shown, straps: shown.free };
   for (const [list, own] of [[shown.feet, legs().map((l) => l.f)], [shown.free, state.straps]]) list.forEach((f, i) => f.holes.forEach((h, j) => { h.out = isOut(own[i], j); if (h.out) gone.add(`${f.label} hole ${j + 1}`); }));
-  shown.warnings = [...withoutScrews(withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, all, state.craniotomies)), gone), ...arrayWarnings(skull.cast, state.arrays, state.craniotomies), ...wireWarnings(wirePaths(), all)];
+  const out = (x) => x < -1, far = ' of the safe area at the top of the skull', outside = !area ? [] : [...state.components, ...state.straps, ...marks()].flatMap((o) => {        // a millimetre is within what the fit itself may move
+    const d = depths(area, o, P()), w = labelOf(o); if (!o.type) return out(Math.min(d.body, ...d.straps)) ? [`${w}: reaches out${far}`] : [];
+    return [...(out(d.body) ? [`${w}: reaches out${far}`] : []), ...d.straps.flatMap((x, i) => (out(x) ? [`${w} strap ${i + 1}: reaches out${far}`] : []))];
+  });
+  shown.warnings = [...outside, ...withoutScrews(withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, all, state.craniotomies)), gone), ...arrayWarnings(skull.cast, state.arrays, state.craniotomies), ...wireWarnings(wirePaths(), all)];
 }
 let recheck = 0;
 /** After any change to the markings. */
@@ -95,10 +100,10 @@ function settleIn(o) {
   const beside = (room) => (p) => state.components.every((c) => len(sub(c.point, p)) > room + bodyOf(c) + 3) && fittedStraps().every((f) => offStrap(f, p) > room + P().footWidth / 2 + 2);
   const offMarks = (p) => marks().every((k) => len(sub(k.point, p)) > body + halfSize(k) + 2);
   const inView = (p, n) => { s.set(...p).project(camera); return (!n || dot(n, unit(sub(eye, p))) > 0.1) && Math.abs(s.x) < 0.9 && Math.abs(s.y) < 0.9; };
-  const f = findPlace(skull, near, { room: body, reach, wishes: mark ? [offMarks, inView, beside(body)] : [beside(body), inView, beside(reach), offMarks] });
+  const f = findPlace(skull, near, { room: body, reach, wishes: mark ? [(p, n) => inArea(area, p) && offMarks(p) && (!n || fitsIn(area, o, P(), { point: p, normal: n })), inView, beside(body)] : [(p, n) => inArea(area, p) && beside(body)(p) && (!n || fitsIn(area, { ...o, feet: o.type && [] }, P(), { point: p, normal: n })), (p, n) => !n || fitsIn(area, o, P(), { point: p, normal: n }), inView, beside(reach), offMarks] });
   if (!f) { message('There is no free place left on the skull for this'); setTimeout(() => message(null), 2500); return false; }
   Object.assign(o, { point: f.point, normal: f.normal });
-  if (!o.shape && !o.type) o.angle = clearAngle(o, P(), (p) => Math.min(...state.components.map((c) => len(sub(c.point, p)) - bodyOf(c)), ...fittedStraps().map((q) => offStrap(q, p) - P().footWidth / 2)), o.angle);
+  if (!o.shape && !o.type) o.angle = clearAngle(o, P(), (p) => !inArea(area, p) ? -1 : Math.min(...state.components.map((c) => len(sub(c.point, p)) - bodyOf(c)), ...fittedStraps().map((q) => offStrap(q, p) - P().footWidth / 2)), o.angle);
   if (!inView(f.point, f.normal)) look(add(f.normal, head([0, -0.001, 0])), 190, f.point);
   return true;
 }
@@ -186,6 +191,30 @@ function overHole(k) {
   const t = dot(sub(k.point, o), k.normal) / c, level = mad(o, d, t), away = len(sub(level, k.point));
   return away < 30 && (!h || h.t > t + 6 + away ** 2 / 40) ? { t, point: level } : h;
 }
+/** The same for what stays in the safe area: where the pointer is outside `room`, the nearest point of that. room: see roomFor() in area.js. */
+function onTop(h, room) {
+  hold(!!room && !(h && inArea(room, h.point))); if (!view.held) return h;
+  const p = intoArea(room, h?.point ?? null, { from: ray.ray.origin.toArray(), dir: ray.ray.direction.toArray() }); if (!p) return null;
+  const from = mad(p, head([0, 0, 1]), 5), t = skull.cast(from, head([0, 0, -1]), 10); return { point: t === null ? p : mad(from, head([0, 0, -1]), t) };
+}
+/** Shows the area while it is in the way of something that is dragged. */
+function hold(on) { if (on !== view.held) { view.held = on; paintArea(); } }
+/** The pulled end of a free strap, as far towards `to` as the whole strap stays in the area. */
+function pulled(c, to) {
+  const free = !area || !fitsIn(area, c, P(), c, 1);                          // one that is out already may be moved as one likes
+  for (let k = 0; k < 10; k++) {
+    const r = stretch(skull.cast, c, drag.fixed, mad(to, sub(drag.fixed, to), k * 0.08), P(), drag); if (r && (free || fitsIn(area, { ...c, ...r }, P(), r, 0.5))) return r;
+    hold(true);
+  }
+  return null;
+}
+/** Swings a strap towards an angle, and stops where it would leave the area. */
+function swung(c, f, to) {
+  const ok = (angle) => depths(area, { ...c, feet: [{ ...f, angle }] }, P()).straps[0] > -0.5, way = wrap(to - f.angle), n = Math.ceil(Math.abs(way) / 2);
+  if (!area || !ok(f.angle)) return to;
+  for (let i = 1; i <= n; i++) if (!ok(f.angle + way * i / n)) { hold(true); return f.angle + way * (i - 1) / n; }
+  hold(false); return to;
+}
 /** A marking over a hole in the scan, where there is no bone to point at. */
 function markOverHole() {
   if (!view.skull) return null;
@@ -237,6 +266,11 @@ function pointerAngle(own) {
 function skullNormal(p, old = null, radius = 6) {
   const view = mul(ray.ray.direction.toArray(), -1);
   try { return localFrame(skull.cast, p, old && dot(old, view) > 0.2 ? old : view, radius).normal; } catch { return old ?? view; }
+}
+/** The same for what stays in the safe area: there, out of the skull is up, from wherever one looks. Otherwise things would turn over when seen from below. */
+function topNormal(p, old, radius = 6) {
+  if (!area) return skullNormal(p, old, radius);
+  try { return localFrame(skull.cast, p, head([0, 0, 1]), radius).normal; } catch { return dot(old, head([0, 0, 1])) > 0 ? old : head([0, 0, 1]); }
 }
 const frameSize = (type) => (type === 'post' ? 8 : 11);
 function onScreen(p) {
@@ -291,7 +325,7 @@ el.addEventListener('pointermove', (e) => {
   if (drag.mode === 'swing') {
     aim(e); const a = pointerAngle(c);
     if (a === null || drag.from === null) { drag.from ??= a; return; }
-    drag.f.angle = Math.round(wrap(drag.start + a - drag.from) * 10) / 10;
+    drag.f.angle = Math.round(wrap(swung(c, drag.f, drag.start + a - drag.from)) * 10) / 10;
     syncAll(); update(true); return;
   }
   if (drag.mode === 'wire') {
@@ -306,21 +340,21 @@ el.addEventListener('pointermove', (e) => {
     stand(); return;
   }
   aim({ clientX: e.clientX + drag.dx, clientY: e.clientY + drag.dy });
-  const h = drag.mode === 'end' ? boneHit() : overHole(c); if (!h) return;
-  if (drag.mode === 'mark') { c.point = h.point; c.normal = skullNormal(h.point, c.normal); marksChanged(); return; }
+  const over = drag.mode === 'end' ? boneHit() : overHole(c), h = onTop(over, drag.mode === 'end' ? area : drag.room ??= area && roomFor(area, c, P(), c.lock && dot(tilted(c.normal, c.tilt), head([0, 0, 1])) > 0 ? tilted(c.normal, c.tilt) : null)); if (!h) return;
+  if (drag.mode === 'mark') { c.point = h.point; c.normal = topNormal(h.point, c.normal); marksChanged(); return; }
   if (drag.mode === 'end') {
-    const r = stretch(skull.cast, c, drag.fixed, h.point, P(), drag); if (!r) return;
+    const r = pulled(c, h.point); if (!r) return;
     Object.assign(c, r); syncAll(); update(true); return;
   }
-  if (isStrap(c)) { Object.assign(c, moved(c, h.point, skullNormal(h.point, c.normal))); syncAll(); update(true); return; }
-  const axis = tilted(c.normal, c.tilt), normal = skullNormal(h.point, c.normal, frameSize(c.type));
+  if (isStrap(c)) { Object.assign(c, moved(drag.was ??= { ...c }, h.point, topNormal(h.point, c.normal))); syncAll(); update(true); return; }
+  const axis = tilted(c.normal, c.tilt), normal = topNormal(h.point, c.normal, frameSize(c.type));
   Object.assign(c, { point: h.point, normal }, c.lock ? facing(normal, axis) : {});
   syncAll(); update(true);
 });
 const drop = () => {
   if (!drag) return;
   const refit = !['mark', 'lift', 'wire'].includes(drag.mode) && !press;
-  drag = null; controls.enabled = true; el.style.cursor = '';
+  drag = null; controls.enabled = true; el.style.cursor = ''; hold(false);
   if (refit) update(false);
 };
 el.addEventListener('pointerup', (e) => {
@@ -372,6 +406,7 @@ document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => {
   look(b.dataset.view !== 'top' && lookingFrom(dir) ? head([-x, -y, z]) : dir, 190, middle());        // a second click: the back, or the other side
 }; });
 $('screws').onclick = () => { view.screws = !view.screws; $('screws').setAttribute('aria-pressed', view.screws); closeMenu(); paintScrews(); };
+$('area').onclick = () => { view.area = !view.area; $('area').setAttribute('aria-pressed', view.area); closeMenu(); paintArea(); };
 $('tool-checks').append(badges(() => tally(checks.warnings)));
 
 function setChecks(warnings, notes = []) {
@@ -433,8 +468,9 @@ function fileNote(t) { $('fileNote').textContent = t ?? ''; if (t) openPanel('lo
 // Which way is up is judged from the bone. A choice made by hand is remembered for that skull file, in this browser and in every saved design.
 const upKey = (name) => `top of ${name}`;
 function knownUp(name) { try { const u = localStorage.getItem(upKey(name)); return UPS.includes(u) ? u : null; } catch { return null; } }
+const findArea = () => { area = safeArea(skull, skullInfo.up); setArea(area); };
 function turnTo(up) {
-  skullInfo.up = up; setUp(up); $('up').value = up;
+  skullInfo.up = up; setUp(up); $('up').value = up; findArea();
   try { localStorage.setItem(upKey(skullInfo.name), up); } catch { /* only not remembered */ }
 }
 /** The bone at the top of the head, in the middle, or null. */
@@ -478,7 +514,7 @@ function useSkull(bytes, info, fresh = true) {
       endDrawing(false); closeMenu(); view.selected = view.hot = view.hotLeg = null;
       if (same) for (const o of [...state.components, ...state.straps, ...marks(), ...state.wires.flatMap((w) => w.points)]) o.point = mul(o.point, f); else { state.components = []; state.straps = []; state.craniotomies = []; state.arrays = []; state.wires = []; forget(); started = JSON.stringify(state); }
       skull = new Skull(pos); skullBytes = bytes; const again = fresh && (!same || asMade);           // the top of the head is judged in mm, so again at the new size
-      skullInfo = { ...info, up: (same && asMade ? null : info.up) ?? knownUp(info.name) ?? guessUp(skull) }; setUp(skullInfo.up); $('up').value = skullInfo.up;
+      skullInfo = { ...info, up: (same && asMade ? null : info.up) ?? knownUp(info.name) ?? guessUp(skull) }; setUp(skullInfo.up); $('up').value = skullInfo.up; findArea();
       if (asMade) started = JSON.stringify(state);
       setBone(skull.geometry, skull.cast); startWorker(forWorker);
       const s = skull.max.map((v, i) => v - skull.min[i]), odd = !skullSized(skull);

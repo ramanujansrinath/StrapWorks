@@ -13,7 +13,7 @@ export const state = {
   wires: [],                   // only for looks: see src/wire.js
   params: {},                  // only values that differ from DEFAULTS
 };
-export const view = { selected: null, hot: null, hotLeg: null, skull: true, clear: false, screws: false, draft: null, hotDot: null };      // screws: shown? draft: the wire being drawn; hot: component or marking under the pointer; hotLeg: number of a strap
+export const view = { selected: null, hot: null, hotLeg: null, skull: true, clear: false, screws: false, area: false, held: false, draft: null, hotDot: null };      // screws, area (the safe one): shown? held: something is being dragged against the edge of that area; draft: the wire being drawn; hot: component or marking under the pointer; hotLeg: number of a strap
 export const checks = { warnings: [], notes: [] };       // of the last full fit
 export const actions = {};     // filled in by app.js: update, refresh, select, remove, ...
 
