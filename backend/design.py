@@ -16,6 +16,10 @@ def posts(d):
     return [c for c in d['components'] if c['type'] == 'post']
 
 
+def is_dovetail(c):
+    return c.get('head') == 'dovetail'
+
+
 def others(d):
     """Chambers and pedestal bases."""
     return [c for c in d['components'] if c['type'] != 'post']

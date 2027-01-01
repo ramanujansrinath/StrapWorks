@@ -6,9 +6,10 @@ Exits non-zero if any check fails.
 import sys
 import numpy as np
 import cadquery as cq
-from design import all_straps, frame, near, others, outlines, posts, read, screws, start
+from design import all_straps, frame, is_dovetail, near, others, outlines, posts, read, screws, start
 from export_step import fit_surface, height_range, misplaced_material, misplaced_parts, placed_post
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from dovetail import AXIS_LENGTH
 from post import AXIS_HEIGHT
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
@@ -170,7 +171,7 @@ def main(design, step):
         name = k['label']
         check(name, cut or (off == 0 and n > 0), f'{off} of {n} test lines differ from the headpost')
         tall = ends[-1] - ends[0] if ends else 0
-        check(f'{name} height', cut or abs(tall - k['height'] - AXIS_HEIGHT) < 0.02, f'{tall:.3f}')
+        check(f'{name} height', cut or abs(tall - k['height'] - (AXIS_LENGTH if is_dovetail(k) else AXIS_HEIGHT)) < 0.02, f'{tall:.3f}')
 
     if 'file' not in d['skull']:
         print('WARNING bone contact not checked: the skull file is not available')

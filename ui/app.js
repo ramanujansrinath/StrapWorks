@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Skull, parseBinarySTL } from '../src/skull.js';
 import { DEFAULTS, holeArcs, localFrame, strapArcs } from '../src/conform.js';
-import { SPECS, tilted, inBore } from '../src/components.js';
+import { radiusOf, tilted, inBore } from '../src/components.js';
 import { checked, facing, fitInputs, VERSION } from '../src/design.js';
 import { halfSize, insideMark, onMark } from '../src/marks.js';
 import { NEW_ARRAY } from '../src/array.js';
@@ -86,7 +86,7 @@ const fittedStrap = (q) => shown?.free[state.straps.indexOf(q)] ?? null;
 const fitted = (c) => { const q = shown?.components[state.components.indexOf(c)]; return q?.type === c.type ? q : null; };
 
 // ---------- adding, removing, selecting ----------
-const bodyOf = (o) => (o.shape ? halfSize(o) : !o.type ? P().footWidth / 2 : o.type === 'post' ? P().hubDiameter / 2 : SPECS[o.type].radius);
+const bodyOf = (o) => (o.shape ? halfSize(o) : !o.type ? P().footWidth / 2 : radiusOf(o, P()));
 /** How far a component reaches along the skull, its straps included. */
 const reachOf = (o) => (!o.type && !o.shape ? strapArcs(o, P()).at(-1) + P().footWidth / 2 : Math.max(bodyOf(o), ...(o.feet ?? []).map((f) => holeArcs(f, P(), bodyOf(o)).at(-1) + P().footWidth / 2)));
 /** Distance of a point from a fitted strap, seen as a line from its component, or its other end, to its tip. */
@@ -246,7 +246,7 @@ function target() {
   const a = arrayAt(), p = partHit(), h = p && a && len(sub(p.point, ray.ray.origin.toArray())) > a.t ? null : p, w = wireAt();
   if (w && (!h || len(sub(h.point, ray.ray.origin.toArray())) > w.t) && (h || !a || a.t > w.t)) return { o: w.o, leg: null, dot: w.dot, wire: w.point };
   if (h?.kind === 'free') return { o: state.straps[h.free], leg: null, end: endAt(shown.free[h.free], h.point) };
-  if (h) return { o: state.components[h.comp], leg: h.kind === 'strap' ? h.leg : null, lift: h.lift };
+  if (h) return { o: state.components[h.comp], leg: h.kind === 'strap' ? h.leg : null, lift: h.lift, side: h.side, point: h.point };
   const k = a?.o ?? markAt(boneHit()?.point) ?? markOverHole();
   return k ? { o: k, leg: null } : null;
 }
@@ -278,10 +278,11 @@ function onScreen(p) {
   return [b.left + (s.x + 1) / 2 * b.width, b.top + (1 - s.y) / 2 * b.height];
 }
 const LIFT = 60;               // mm, the furthest that a pedestal is lifted off its base, or what is on it off the pedestal
-/** How far up its axis the pointer is, in mm from anywhere. Seen from above, up is up on the screen. */
-function liftAt(c, e, flat) {
-  if (!flat) return alongAxis(c.base, c.axis, ray.ray.origin.toArray(), ray.ray.direction.toArray());
-  return -e.clientY * 2 * Math.tan(camera.fov / 2 / deg) * len(sub(camera.position.toArray(), c.base)) / renderer.domElement.clientHeight;
+/** How far the pointer is along the way that something comes off, in mm from anywhere. Seen from above, up is up on the screen.
+ * way: { from, dir, flat }. flat: that way points at the viewer, or away; 1 or -1, whether it is then up or down on the screen. */
+function liftAt(c, e, { from, dir, flat }) {
+  if (!flat) return alongAxis(from, dir, ray.ray.origin.toArray(), ray.ray.direction.toArray());
+  return -flat * e.clientY * 2 * Math.tan(camera.fov / 2 / deg) * len(sub(camera.position.toArray(), c.base)) / renderer.domElement.clientHeight;
 }
 let drag = null, press = null, right = null;
 const el = renderer.domElement, still = (a, e) => a && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 4;
@@ -305,7 +306,11 @@ el.addEventListener('pointerdown', (e) => {
     drag = { mode: 'end', o: t.o, dx: x - e.clientX, dy: y - e.clientY, fixed: f.ends[1 - t.end], toEnd: t.end === 1, least: Math.min(2, t.o.holes) }; return;
   }
   const on = t.lift && fitted(t.o);
-  if (on) { const flat = liftAt(on, e) === null; drag = { mode: 'lift', o: t.o, on, part: t.lift, flat, from: (t.o[t.lift] ?? 0) - liftAt(on, e, flat) }; return; }
+  if (on) {
+    const way = { from: t.side ? t.point : on.base, dir: t.side ? mul(cross(on.axis, on.xref), t.side) : on.axis };
+    if (liftAt(on, e, way) === null) way.flat = t.side && onScreen(mad(way.from, way.dir, 5))[1] > onScreen(way.from)[1] ? -1 : 1;
+    drag = { mode: 'lift', o: t.o, on, part: t.lift, way, side: t.side, from: (t.o[t.lift] ?? 0) - liftAt(on, e, way) }; return;
+  }
   const [x, y] = onScreen(t.o.point);                  // things can be grabbed well above the skull: move by the offset on screen
   drag = { mode: isMark(t.o) ? 'mark' : 'move', o: t.o, dx: x - e.clientX, dy: y - e.clientY };
 }, { capture: true });
@@ -315,12 +320,12 @@ el.addEventListener('pointermove', (e) => {
     if (e.buttons) return;
     if (view.draft) { aim(e); const h = view.draft.points.length ? boneHit() : null; paintWires(h && { point: h.point, normal: skullNormal(h.point) }); return; }
     aim(e); const t = target(), leg = t?.leg ?? null, o = leg === null ? t?.o ?? null : null;
-    el.style.cursor = t ? (t.end != null ? 'crosshair' : t.lift ? 'ns-resize' : 'grab') : '';
+    el.style.cursor = t ? (t.end != null ? 'crosshair' : t.lift && !t.side ? 'ns-resize' : 'grab') : '';
     if (leg !== view.hotLeg || o !== view.hot || (t?.dot ?? null) !== view.hotDot) { view.hotLeg = leg; view.hot = o; view.hotDot = t?.dot ?? null; hover(); }
     return;
   }
   if (press && still(press, e)) return;
-  press = null; el.style.cursor = drag.mode === 'lift' ? 'ns-resize' : 'grabbing';
+  press = null; el.style.cursor = drag.mode === 'lift' && !drag.side ? 'ns-resize' : 'grabbing';
   const c = drag.o;
   if (drag.mode === 'swing') {
     aim(e); const a = pointerAngle(c);
@@ -334,7 +339,7 @@ el.addEventListener('pointermove', (e) => {
     c.points[drag.dot] = { point: h.point, normal: skullNormal(h.point, c.points[drag.dot].normal) }; syncAll(); marksChanged(); return;
   }
   if (drag.mode === 'lift') {
-    aim(e); const at = liftAt(drag.on, e, drag.flat); if (at === null) return;
+    aim(e); const at = liftAt(drag.on, e, drag.way); if (at === null) return;
     const up = Math.max(0, Math.min(LIFT, drag.from + at));
     if (up) c[drag.part] = Math.round(up * 100) / 100; else delete c[drag.part];
     stand(); return;

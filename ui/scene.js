@@ -15,6 +15,8 @@ import { anyTurn, backedOut, headTop, isOut, pedestalScrews } from '../src/screw
 import { wirePath } from '../src/wire.js';
 import chamberCap from '../src/chamber-cap.json';
 import postMesh from '../src/post-mesh.json';
+import dovetail from '../src/dovetail.json';
+import { isDovetail } from '../src/components.js';
 import { axesOf, fromHead } from '../src/up.js';
 import { mad, mul, dot, cross, unit } from '../src/vec.js';
 import { $, deg, legs, state, view } from './state.js';
@@ -216,6 +218,11 @@ const steel = new THREE.MeshStandardMaterial({ color: '#d3d8dc', vertexColors: t
 const machineScrew = darken(ready(machineScrews.machine), (x, y, z) => z > 0.7 && z < 1.3 && Math.hypot(x, y) < 0.55), setScrew = darken(ready(machineScrews.set), (x, y, z) => x > 13 && x < 14 && Math.hypot(y, z + 4) < 0.55);
 pedestalParts.push([mergeGeometries(pedestalScrews().map(({ point, dir }, k) => machineScrew.clone().rotateZ(anyTurn(k)).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...dir))).translate(...point))), steel]);
 const setScrews = [0, 1, 2, 3].map((k) => ({ g: setScrew.clone().translate(0, 0, 4).rotateX(anyTurn(k, 1)).translate(0, 0, -4).rotateZ(k * Math.PI / 2), out: [Math.round(Math.cos(k * Math.PI / 2)), Math.round(Math.sin(k * Math.PI / 2)), 0] }));
+// The cap of a dovetail headpost, or its holder with the fork, and their screws: also only for looks, see scripts/dovetail_kit.py.
+const [capSteel, rodSteel, forkSteel] = [['#c9cdd1', 0.35], ['#a9aeb4', 0.4], ['#7d848c', 0.4]].map(([color, roughness]) => new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness, side: THREE.DoubleSide }));
+const bolt = (k) => darken(ready(dovetail[k]), () => false);
+const mounts = { cap: [{ g: ready(dovetail.cap), material: capSteel }, { g: bolt('top'), material: steel, screw: true }],
+  holder: [{ g: ready(dovetail.rod), material: rodSteel, side: -1 }, { g: bolt('cross'), material: steel, screw: true, side: -1 }, { g: ready(dovetail.fork), material: forkSteel, side: 1 }, { g: bolt('lock'), material: steel, screw: true, side: 1 }] };       // side: comes off to the front, -1, or the back
 const [black, darker, silver] = [['#33363a', 0.55], ['#1d1f22', 0.7], ['#c4c8cc', 0.5]].map(([color, roughness]) => new THREE.MeshStandardMaterial({ color, roughness }));
 /** The cap or headstage on it: [geometry, material] of each piece, made once. */
 const tops = Object.fromEntries(Object.entries(TOPS).map(([key, { box, plate, wheel: w }]) => {
@@ -235,7 +242,7 @@ darken(screwGeometry, (x, y, z) => z < -0.05 && z > -0.81 && Math.hypot(x, y) < 
 const strapOf = (kind, i) => (kind === 'strap' ? legs()[i]?.f : state.straps[i]);
 export function paintScrews() {
   screws.children.forEach((o) => o.dispose()); screws.clear(); redraw();
-  for (const o of part.children) if (o.userData.screw) o.visible = view.screws;            // those of array pedestals and of the caps of chambers
+  for (const o of part.children) if (o.userData.screw) o.visible = view.screws;            // those of array pedestals, of caps and of holders
   if (!drawn || !view.screws) return;
   const all = [['strap', drawn.feet], ['free', drawn.free]].flatMap(([kind, list]) => list.flatMap((f, i) => f.holes.map((h, j) => ({ kind, i, j, h })))).filter((q) => !isOut(strapOf(q.kind, q.i), q.j));
   if (!all.length) return;
@@ -267,7 +274,11 @@ export function draw(m) {
       const o = new THREE.Mesh(g, out ? steel : amber); Object.assign(o.userData, { kind: 'body', comp: i, looks: true, lift: 'capUp', out, screw: !!out }); part.add(o);
     }
     if (c.type !== 'post') return;
-    const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(postMesh.positions, 3)); b.setIndex(postMesh.index);
+    for (const { g, material, ...more } of isDovetail(c) ? mounts[state.components[i]?.mount] ?? [] : []) {
+      const o = new THREE.Mesh(g, material); Object.assign(o.userData, { kind: 'body', comp: i, looks: true, lift: 'mountUp', screw: false, ...more }); part.add(o);
+    }
+    const shape = isDovetail(c) ? dovetail.post : postMesh;
+    const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(shape.positions, 3)); b.setIndex(shape.index);
     // The shader works in skull coordinates, so the points themselves are moved. Turn 0: flat front away from 90 degrees.
     b.applyMatrix4(new THREE.Matrix4().makeBasis(...[c.xref, cross(c.axis, c.xref), c.axis].map((v) => new THREE.Vector3(...v))).setPosition(...mad(c.base, c.axis, c.height)));
     mesh(b, { kind: 'body', comp: i });
@@ -295,16 +306,17 @@ export function draw(m) {
   stand(); paintScrews();
   paint(); redraw();
 }
-/** Puts the caps of chambers, the pedestals and what is on those at the height they are lifted to. */
+/** Puts the caps, the holders of headposts, the pedestals and what is on those at the height they are lifted to. */
 export function stand() {
   for (const o of part.children) {
-    const { comp, lift, spins, out } = o.userData, c = drawn?.components[comp], s = state.components[comp];
+    const { comp, lift, spins, out, side } = o.userData, c = drawn?.components[comp], s = state.components[comp];
     if (!lift || !c || !s) continue;
     const top = lift === 'topUp', up = s.topUp ?? 0, a = top ? ((s.topTurned ? 90 : 0) + (spins ? turnedBy(up) : 0)) / deg : 0;
     const x = mad(mul(c.xref, Math.cos(a)), cross(c.axis, c.xref), Math.sin(a));
     o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...[x, cross(c.axis, x), c.axis].map((v) => new THREE.Vector3(...v))));
-    o.position.set(...mad(c.base, c.axis, c.height + (top ? (s.pedestalUp ?? 0) + up : s[lift] ?? 0)));
-    if (out) o.position.add(new THREE.Vector3(...out).multiplyScalar(backedOut(s.capUp ?? 0)).applyQuaternion(o.quaternion));
+    o.position.set(...mad(c.base, c.axis, c.height + (top ? (s.pedestalUp ?? 0) + up : side ? 0 : s[lift] ?? 0)));
+    if (side) o.position.add(new THREE.Vector3(0, side * (s[lift] ?? 0), 0).applyQuaternion(o.quaternion));
+    if (out) o.position.add(new THREE.Vector3(...out).multiplyScalar(backedOut(s[lift] ?? 0)).applyQuaternion(o.quaternion));
   }
   part.updateMatrixWorld(true); redraw();        // so it can be grabbed before the next frame is drawn
 }

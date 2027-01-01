@@ -9,7 +9,7 @@ round the hub. For machining use the STEP file.
 import json, math, os, sys
 import numpy as np
 import manifold3d as m3
-from design import halves, others, posts, read, screws, start, sunk, tail
+from design import halves, is_dovetail, others, posts, read, screws, start, sunk, tail
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 unit = lambda v: v / np.linalg.norm(v)  # noqa: E731
@@ -96,15 +96,21 @@ def build(d):
         a, b = map(outline_of, halves(f))
         shapes.append(slab ^ (a + b))
 
-    if posts(d):
-        m = json.load(open(os.path.join(ROOT, 'src', 'post-mesh.json')))
-        shape = solid(np.array(m['positions']).reshape(-1, 3), np.array(m['index']).reshape(-1, 3))
+    def head(c, have={}):
+        """The fixed shape of a headpost, and how far down the base it starts."""
+        k = 'dovetail' if is_dovetail(c) else 'post-mesh'
+        if k not in have:
+            m = json.load(open(os.path.join(ROOT, 'src', f'{k}.json')))
+            m = m['post'] if k == 'dovetail' else m
+            have[k] = solid(np.array(m['positions']).reshape(-1, 3), np.array(m['index']).reshape(-1, 3))
+        return have[k], c.get('edge', 0)
+
     for c in posts(d):
         b, a, deep = np.array(c['base'], float), np.array(c['axis'], float), sunk(d, c)
-        top = b + c['height'] * a
-        shapes.append(rod(b, a, c['radius'], -deep, c['height']) ^ above(b, a, c['radius'], 30 + deep))
+        top, (shape, edge) = b + c['height'] * a, head(c)
+        shapes.append(rod(b, a, c['radius'], -deep, c['height'] - edge) ^ above(b, a, c['radius'], 30 + c['height'] + deep))
         shapes.append(place(shape, top, c['xref'], a))
-        shapes.append(rod(top, a, min(c['radius'], 6.35) - 0.3, -1, 1))         # ties the touching faces of hub and post together
+        shapes.append(rod(top, a, min(c['radius'], 6.35) - 0.3, -1, 1 if not edge else 0.2 - edge))         # ties the touching faces of hub and post together
     body = m3.Manifold.batch_boolean(shapes, m3.OpType.Add) if shapes else m3.Manifold()
 
     r, R, k, up = P['holeDiameter'] / 2, P['csinkDiameter'] / 2, math.tan(math.radians(P['csinkAngle'] / 2)), 0.8

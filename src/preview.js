@@ -94,10 +94,10 @@ function addBottom(pos, index, at, r0, r1, segments) {
 
 /** Base of a headpost (component k): side wall, its lower rim following the skull, plus the top disc and the bottom. */
 export function hubMesh(design, k, segments = 72) {
-  const { base: c, axis: A, xref: u, radius: r, height } = design.components[k], S = design.surface, v = cross(A, u), pos = [], index = [];
+  const { base: c, axis: A, xref: u, radius: r, height } = design.components[k], S = design.surface, v = cross(A, u), pos = [], index = [], top = height - (design.components[k].edge ?? 0);      // its chamfer belongs to the fixed shape
   for (let i = 0; i <= segments; i++) {
     const a = 2 * Math.PI * i / segments, d = add(mul(u, r * Math.cos(a)), mul(v, r * Math.sin(a)));
-    const low = S.hitLine(add(c, d), A), high = add(mad(c, A, height), d);
+    const low = S.hitLine(add(c, d), A), high = add(mad(c, A, top), d);
     pos.push(...low, ...high, ...high);
     if (i < segments) {
       const k = 3 * i;
@@ -105,7 +105,7 @@ export function hubMesh(design, k, segments = 72) {
     }
   }
   const o = pos.length / 3;
-  pos.push(...mad(c, A, height));
+  pos.push(...mad(c, A, top));
   for (let i = 0; i < segments; i++) index.push(o, 3 * i + 2, 3 * i + 5);
   addBottom(pos, index, (a, q) => S.hitLine(add(c, add(mul(u, q * Math.cos(a)), mul(v, q * Math.sin(a)))), A), 0, r, segments);
   return { positions: new Float32Array(pos), index: new Uint32Array(index) };
@@ -131,7 +131,7 @@ export function partMesh(design, k, segments = 96) {
   return { positions: new Float32Array(pos), index: new Uint32Array(index) };
 }
 
-/** The visible body of component k. The headpost's own shape is not in it: that one is fixed, see post-mesh.json. */
+/** The visible body of component k. The headpost's own shape is not in it: that one is fixed, see post-mesh.json and dovetail.json. */
 export const bodyMesh = (design, k, coarse = false) => (design.components[k].type === 'post' ? hubMesh(design, k, coarse ? 48 : 72) : partMesh(design, k, coarse ? 48 : 96));
 
 /** Drops the triangles of a mesh that lie in a chamber's opening, where nothing is built. */

@@ -31,6 +31,7 @@ The app works out which way the head is lying. If it gets that wrong, set **Top 
 ## What you can customize
 
 - **Headposts, chambers and pedestal bases:** any mix; position, tilt, turn, height, straps of their own. Each chamber (8 to 40 mm) and pedestal base (3 to 12 mm) has its own height; its groove or screw holes stay in place as seen from the top
+- **Two types of headpost:** choose under **Type** in its options. *Taper* is the usual one. *Dovetail* is a low one, 14 mm tall on a round base of 4 to 40 mm (11 mm to start with), which each has for itself and which is always 12.7 mm across. **Show on it** shows its cap, or the rod and fork that hold it. Drag the cap up to lift it off; drag the rod or the fork away from the post and the two come apart, the rod to the front and the fork to the back. Their screws are shown with **Show screws**.
 - **Their straps:** number, angle, screw holes, gap before the first hole, between holes and before the last
 - **Free-standing straps:** straight, anywhere on the skull; position, angle, screw holes, spacing. They join whatever they overlap
 - **Craniotomies:** circles and squares marked on the skull; size, turn, drawn only or cut through. You get a warning for any metal on one, unless it is fully inside a chamber's opening. The warnings never stop an export. If the scan already has a craniotomy, draw one over it to have it checked too
@@ -40,11 +41,11 @@ The app works out which way the head is lying. If it gets that wrong, set **Top 
 - **Wires:** drawn by hand. Click along the skull, double-click to finish; drag a dot to move it, or any other place on the wire to add one. Thickness, and a colour out of eight that stay apart for the colour-blind, or any other. The length is shown. You get a warning for a wire that runs under a strap or a headpost. Never exported
 - **Safe area:** headposts, chambers, pedestal bases, straps, craniotomies and arrays stay on the top of the skull, all of them and not just their middle, where the bone slopes less than 72° and does not drop away within 3 mm. It is worked out for each skull; dragged, swung or stretched beyond it, they stop at its edge. **Show safe area** (button at the bottom right) shows it in green. Anything that reaches out of it in another way, such as by more holes in a strap, a larger craniotomy or in an older design, gets a warning. Wires can go anywhere. The limits are at the top of `src/area.js`
 - **Show screws** (button at the bottom right): a blue model of the VOI screw, 7 mm long, in every strap hole, and the machine screws of array pedestals and the set screws in the caps of chambers. Right-click one in a strap to remove it, or an empty hole to put it back. This only changes the picture and the warnings about that screw: the hole stays in the design and in the exports
-- **Dimensions:** strap thickness and width, headpost base diameter and height (the height is also in the options of a headpost, and shared by all of them), fillet where straps meet components
+- **Dimensions:** strap thickness and width, headpost base diameter and height (the height is also in the options of a headpost, and shared by all taper ones; neither applies to dovetail headposts), fillet where straps meet components
 - **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter. Defaults suit VOI 2.7 mm titanium cortical screws with a 2.4 mm cruciform head (TI ST 270.07A, 270.08A)
 - **Fit:** clearance to bone, minimum bone thickness, how tight a valley to span
 
-The headpost's shape is fixed; it is defined in `backend/post.py`.
+The shapes of the headposts are fixed; they are defined in `backend/post.py` and `backend/dovetail.py`.
 
 ## License
 

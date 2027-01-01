@@ -13,7 +13,8 @@ import argparse, math, sys, time
 import numpy as np
 import cadquery as cq
 from scipy.interpolate import BSpline
-from design import all_straps, feet_of, frame, halves, near, others, outlines, posts, read, screws, start, sunk, tail
+from design import all_straps, feet_of, frame, halves, is_dovetail, near, others, outlines, posts, read, screws, start, sunk, tail
+from dovetail import EDGE, HEIGHT as DOVETAIL_H, make_cutter, make_head
 from post import BASE_H, BASE_R, make_post, make_shaft
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
                                 BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing)
@@ -200,7 +201,7 @@ def one_solid(shape, what):
 def placed_post(c, solid=None):
     """The headpost on top of the hub. Turn 0: its flat front faces away from the 90 degree direction."""
     b, a, x, _ = frame(c)
-    return (solid or make_post()).moved(cq.Location(cq.Plane(V(b + c['height'] * a), V(x), V(a))))
+    return (solid or (make_head() if is_dovetail(c) else make_post())).moved(cq.Location(cq.Plane(V(b + c['height'] * a), V(x), V(a))))
 
 
 def build(d, post='fused', post_step=None):
@@ -321,15 +322,17 @@ def post_piece(d, c, sheet, bottom, post, post_step, merge):
     P, own, (b, A, X, _) = d['params'], feet_of(d, c), frame(c)
     hubR, low = c['radius'], sunk(d, c)
     alone = {**d, 'feet': own, 'straps': []}
-    above = above_near(bottom, d['patch'], b, A, hubR, 30)
+    above = above_near(bottom, d['patch'], b, A, hubR, 30 + c['height'])
     outlines = [stadium(f, b, P['footWidth'] / 2, tail(f, d)) for f in own]
     plan = outlines[0] if own else None
     for o in outlines[1:]:
         plan = plan.fuse(o)
 
     # The post's disc is as wide as the hub: make the two in one, as fusing equal cylinders is unreliable.
-    merged = post == 'fused' and not post_step and abs(hubR - BASE_R) < 1e-6
-    hub_top = c['height'] + (BASE_H if merged else 0)
+    merged = post == 'fused' and not post_step and not is_dovetail(c) and abs(hubR - BASE_R) < 1e-6
+    # A dovetail is cut out of the base instead, made that much taller, see make_cutter.
+    carved = is_dovetail(c) and post == 'fused'
+    hub_top = c['height'] + (DOVETAIL_H if carved else BASE_H if merged else 0)
 
     def attempt(seam, radius, together):
         # Hub: starts below the skull-side surface and is trimmed by that same surface, so the
@@ -372,7 +375,9 @@ def post_piece(d, c, sheet, bottom, post, post_step, merge):
         raise RuntimeError(f"Could not build {c['label']} as a sound solid (" + '; '.join(sorted(set(why))) + ').'
                            + (' Likely cause: ' + '; '.join(hints) if hints else ''))
     body, r = best
-    if post_step:
+    if carved:
+        body = merge(body.cut(placed_post(c, make_cutter())))
+    elif post_step:
         part = cq.importers.importStep(post_step).val()
         body = merge(body.fuse(part.moved(cq.Location(cq.Plane(V(b + c['height'] * A), V(X), V(A))))))
     elif post == 'fused':
@@ -398,7 +403,7 @@ def joint(d, c, bottom, top, merge, disc):
     P, (b, A, _, _) = d['params'], frame(c)
     R, is_post = c['radius'], c['type'] == 'post'
     low = sunk(d, c) if is_post else c['drop'] + 1.5
-    high = c['height'] + (BASE_H if is_post and disc and abs(R - BASE_R) < 1e-6 else 0)
+    high = c['height'] + (-EDGE - 0.1 if is_dovetail(c) else BASE_H if is_post and disc and abs(R - BASE_R) < 1e-6 else 0)        # of a dovetail: under its chamfer
     reach = R + 3 * P['filletRadius']
     q = np.array(d['patch']['top'], float) - b
     z = q @ A
@@ -692,9 +697,9 @@ def misplaced_material(body, d, skip_holes=False, hubs=True, close=None):
     bad = sum(not x or abs(x[0]) > 0.05 or abs(x[-1] - T) > 0.05 for x in crossings(body, line(a), -1, T + 1))
     bad += sum(bool(x) for x in crossings(body, line(b), -0.2, T + 0.2))
     # right beside each hub, where there is no foot, there must be nothing at all
-    P, beside, w = d['params'], [], d['params']['footWidth'] / 2 + 0.1
+    P, w = d['params'], d['params']['footWidth'] / 2 + 0.1
     for k in posts(d) if hubs else []:
-        c, A, X, Y = frame(k)
+        (c, A, X, Y), beside = frame(k), []
         if close and np.linalg.norm(c - close[0]) > close[1] + k['radius']:
             continue
         rest = [o for o in d['components'] if o is not k]
@@ -705,7 +710,8 @@ def misplaced_material(body, d, skip_holes=False, hubs=True, close=None):
                     and np.abs((up - start(f, d)) @ np.array(f['side'])).min() > w for f in outlines(d))
                     and not near(rest, np.array([p + z * A for z in (-3, 0, k['height'])]), P['filletRadius'] + 0.5).any()):
                 beside.append((p, A))
-    return bad + sum(bool(x) for x in crossings(body, beside, -6, P['hubHeight'] - 0.05))
+        bad += sum(bool(x) for x in crossings(body, beside, -6, k['height'] - 0.05))
+    return bad
 
 
 def junction_edges(body, c, A, hubR, hub_height):

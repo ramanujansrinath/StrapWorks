@@ -42,3 +42,6 @@ web/*.map
 
 # Skull scans and part STLs: kept local, not published
 reference/*.[sS][tT][lL]
+
+# Written by scripts/dovetail_kit.py
+reference/dovetail/

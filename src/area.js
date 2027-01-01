@@ -1,7 +1,7 @@
 // The safe area: the top of the skull, that components, their straps, craniotomies and arrays stay on. Everywhere else the bone is too steep for them, or ends. Pure, mm.
 // It is a map of the skull seen from above, in the head's own axes (up.js), with for every `STEP` mm the height of the bone and `edge`: how far
 // that place is inside the area, negative outside. `lean`: how much the bone rises there per mm along either axis.
-import { SPECS, tilted } from './components.js';
+import { radiusOf, tilted } from './components.js';
 import { angleZero, holeArcs, strapArcs } from './conform.js';
 import { moved } from './handle.js';
 import { halves, markFrame } from './marks.js';
@@ -131,7 +131,6 @@ function alongStrap(area, p, n, d, last, half) {
   }
   return least;
 }
-const radiusOf = (o, P) => (o.type === 'post' ? P.hubDiameter / 2 : SPECS[o.type].radius);
 /** Points around the outline of a craniotomy or array, mm along its u and v. */
 function around(k) {
   const [a, b] = halves(k); if (k.shape === 'circle') return Array.from({ length: 24 }, (_, i) => [a * Math.cos(i * Math.PI / 12), a * Math.sin(i * Math.PI / 12)]);

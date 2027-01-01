@@ -17,6 +17,19 @@ export const SPECS = {
   },
 };
 
+/** The other headpost, a low one with a dovetail, see backend/dovetail.py: a component of type 'post' with head: 'dovetail'. Its round base has a fixed
+ * diameter, which its cap has to fit, and a height of its own. tall: the dovetail on it; edge: its chamfer, which belongs to the fixed shape. */
+export const DOVETAIL = { radius: 6.35, height: 11, limits: [4, 40], tall: 14, edge: 0.4, capDown: 5 };
+export const isDovetail = (c) => c.type === 'post' && c.head === 'dovetail';
+/** [lowest, highest] for a component with a height of its own, otherwise undefined. */
+export const limitsOf = (c) => (isDovetail(c) ? DOVETAIL.limits : HEIGHTS[c.type]);
+/** Radius of the outside of a component. */
+export const radiusOf = (c, P) => (isDovetail(c) ? DOVETAIL.radius : c.type === 'post' ? P.hubDiameter / 2 : SPECS[c.type].radius);
+/** What is shown on a dovetail headpost, never exported: its cap, or the rod that holds it with its fork. Both with their screws. */
+export const MOUNTS = { cap: 'Cap', holder: 'Holder and fork' };
+/** How low its base may be for the cap to clear the straps, mm: it reaches down over the base, and has a flange. */
+export const CAP_NEEDS = DOVETAIL.capDown + 3;
+
 /** Lowest and highest that each may be made, mm. Lower: the groove of a chamber would meet the straps; higher: the screw holes of a pedestal base would run into each other. */
 export const HEIGHTS = { chamber: [8, 40], pedestal: [3, 12] };
 /** The most that can be entered for either tilt, degrees. */

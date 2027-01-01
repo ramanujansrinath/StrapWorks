@@ -5,7 +5,7 @@ import { TOPS, turns } from '../src/headstages.js';
 import { tally } from '../src/checks.js';
 import { MAX_HOLES } from '../src/handle.js';
 import { DEFAULTS } from '../src/conform.js';
-import { HEIGHTS, MOST_TILT, SPECS } from '../src/components.js';
+import { CAP_NEEDS, DOVETAIL, MOST_TILT, MOUNTS, SPECS, isDovetail, limitsOf } from '../src/components.js';
 import { COLORS, WIDTHS, lengthOf } from '../src/wire.js';
 import { MAX_CHAMBERS, MAX_MARKS, pathOf } from './scene.js';
 
@@ -69,13 +69,25 @@ function lockBox(c) {
   const i = make('input', { type: 'checkbox', onchange: () => { c.lock = i.checked; syncAll(); } }); live(i, () => { i.checked = !!c.lock; });
   return make('label', { className: 'check' }, i, 'Keep direction while moving');
 }
-/** Height of a chamber or pedestal base, each its own; or of the round base of the headposts, which all share it: the same setting as under Dimensions. */
+/** Height of a chamber, a pedestal base or the round base of a dovetail headpost, each its own; or of that of the other headposts, which all share it: the same setting as under Dimensions. */
 function heightField(c) {
-  const post = c.type === 'post', [usual, o, k] = post ? [DEFAULTS.hubHeight, state.params, 'hubHeight'] : [SPECS[c.type].height, c, 'height'], limits = HEIGHTS[c.type] ?? [0.1, Infinity];
+  const post = c.type === 'post', low = isDovetail(c), shared = post && !low, [usual, o, k] = shared ? [DEFAULTS.hubHeight, state.params, 'hubHeight'] : [low ? DOVETAIL.height : SPECS[c.type].height, c, 'height'], limits = limitsOf(c) ?? [0.1, Infinity];
   const set = (v) => { if (!(v > 0)) return; v = within(v, limits); if (v === usual) delete o[k]; else o[k] = v; actions.update(); };
-  const f = field(post ? 'Base height, mm' : 'Height, mm', number(`${labelOf(c)} ${post ? 'base ' : ''}height, mm`, () => o[k] ?? usual, set, { step: post ? 0.1 : 0.5, min: limits[0], ...(post ? {} : { max: limits[1] }) }));
-  f.title = post ? 'The same for all headposts, also under Dimensions' : `${limits[0]} to ${limits[1]} mm`;
+  const f = field(post ? 'Base height, mm' : 'Height, mm', number(`${labelOf(c)} ${post ? 'base ' : ''}height, mm`, () => o[k] ?? usual, set, { step: shared ? 0.1 : 0.5, min: limits[0], ...(shared ? {} : { max: limits[1] }) }));
+  f.title = shared ? 'The same for all taper headposts, also under Dimensions' : `${limits[0]} to ${limits[1]} mm`;
   return make('div', { className: 'fields' }, f);
+}
+/** Which of the two headposts it is, and what is shown on the one with a dovetail. */
+function postFields(c) {
+  if (c.type !== 'post') return [];
+  const redo = () => { closeMenu(); render(); actions.update(); }, pick = (name, options, get, set) => {
+    const s = make('select', { onchange: () => { set(s.value); redo(); } }, ...options.map(([v, t]) => new Option(t, v))); s.setAttribute('aria-label', `${labelOf(c)}: ${name}`); return live(s, () => { s.value = get(); });
+  };
+  const kind = field('Type', pick('type', [['', 'Taper'], ['dovetail', 'Dovetail']], () => c.head ?? '', (v) => { for (const k of ['head', 'height', 'mount', 'mountUp']) delete c[k]; if (v) c.head = v; }));
+  if (!isDovetail(c)) return [make('div', { className: 'fields' }, kind)];
+  const on = field('Show on it', pick('what is shown on it', [['', 'Nothing'], ...Object.entries(MOUNTS)], () => c.mount ?? '', (v) => { delete c.mount; delete c.mountUp; if (v) c.mount = v; }));
+  const note = make('span', { className: 'note' }); live(note, () => { note.textContent = c.mount === 'cap' && (c.height ?? DOVETAIL.height) < CAP_NEEDS ? `The cap needs a base of ${CAP_NEEDS} mm to clear the straps` : ''; note.hidden = !note.textContent; });
+  return [make('div', { className: 'fields' }, kind, on, note)];
 }
 /** The pedestal of the arrays on a pedestal base, and what is on top of that: only shown, never exported. */
 function pedestalFields(c) {
@@ -177,7 +189,7 @@ function item(o) {
     else if (isStrap(o)) body.append(make('div', { className: 'fields' }, ...freeFields(o)));
     else if (isWire(o)) body.append(make('div', { className: 'fields' }, ...wireFields(o)));
     else {
-      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), heightField(o), ...pedestalFields(o), ...(o.type === 'post' ? [] : [height(o)]));
+      body.append(make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...postFields(o), heightField(o), ...pedestalFields(o), ...(o.type === 'post' ? [] : [height(o)]));
       if (o.feet.length) body.append(strapTable(o));
       body.append(make('div', { className: 'row' }, button('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), ...(o.feet.length > 1 ? [button('Space evenly', () => spaceEvenly(o))] : [])));
     }
@@ -218,7 +230,7 @@ export function objectMenu(e, o, dot = null) {
     return;
   }
   const more = isMark(o) ? [make('div', { className: 'fields' }, ...markFields(o))] : isStrap(o) ? [make('div', { className: 'fields' }, ...freeFields(o))] : [
-    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), heightField(o), ...pedestalFields(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
+    make('div', { className: 'fields' }, ...direction(o)), lockBox(o), ...postFields(o), heightField(o), ...pedestalFields(o), entry('Set straight on the skull', () => { o.tilt = [0, 0]; syncAll(); actions.update(); }),
     entry('Add strap', () => addStrap(o), o.feet.length >= MAX_STRAPS), entry('Space straps evenly', () => spaceEvenly(o), o.feet.length < 2), entry('Look along it', () => actions.along(o)),
   ];
   openMenu(e, capital(labelOf(o)), ...more, entry('Duplicate', () => actions.duplicate(o), full(sectionOf(o))), entry('Remove', () => actions.remove(o)));
