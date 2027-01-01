@@ -71,12 +71,12 @@ def pads():
     return v, f
 
 
-def mesh(shape):
+def mesh(shape, fine=0.02, turn=0.2):
     if not shape.isValid():
         raise RuntimeError('invalid solid')
     v, f = [], []
     for q in shape.Faces():                                     # each face by itself, so that edges stay sharp
-        a, b = q.tessellate(0.02, 0.2)
+        a, b = q.tessellate(fine, turn)
         f += [tuple(i + len(v) for i in t) for t in b]; v += [p.toTuple() for p in a]
     return v, f
 

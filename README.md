@@ -4,11 +4,9 @@ Design titanium implants that conform to a skull, from a CT scan (STL). Place he
 
 ## Work in progress
 
-- Draw wires on the skull
-- Show screws: a blue model screw with a cruciform head in every strap hole
-- Right-click a screw in that view to remove it
 - Import a brain model along with the skull, and set the arrays on its surface
 - Import your own hardware (STEP), including your own post
+- A separate app that prepares the scans: point it at a folder of CT and MR scans (DICOM), and it extracts the skull and the brain. Clean them up, resample them so that they are light enough to work with, and cut away what is not needed: place a plane, remove one side of it
 
 ## Install
 
@@ -36,9 +34,11 @@ The app works out which way the head is lying. If it gets that wrong, set **Top 
 - **Their straps:** number, angle, screw holes, gap before the first hole, between holes and before the last
 - **Free-standing straps:** straight, anywhere on the skull; position, angle, screw holes, spacing. They join whatever they overlap
 - **Craniotomies:** circles and squares marked on the skull; size, turn, drawn only or cut through. You get a warning for any metal on one, unless it is fully inside a chamber's opening. The warnings never stop an export. If the scan already has a craniotomy, draw one over it to have it checked too
-- **Arrays:** a 1 mm base with electrodes; number along each side, spacing, electrode length, with or without corners, turn, and the side the wires leave from (saved for when wires can be drawn, not shown yet). The size is worked out from these: 10 x 10 at 400 µm is 4 x 4 mm. Shown as an outline on the skull; inside a craniotomy that is cut through, as a 3D model with its top 0.5 mm under the bone. You get a warning for any array that is not fully inside a craniotomy
-- **Chamber cap:** "Show cap" on a chamber shows a translucent lid over it (off by default), with four holes at the height of the groove for the set screws that lock it. Drag it up to lift it off. It is never exported
-- **Array pedestal:** "Show pedestal" on a pedestal base shows the one the arrays connect to (off by default). Height, flange and neck are the published ones for a 128-channel CerePort, the rest is estimated from a photo. It is never exported. On top of it: the cap, or a CerePlex E, E256 or W headstage, at their published sizes (the screw wheels and the cap are estimates). Drag the pedestal, or what is on it, up to lift it off and down to put it back; drag the base to move everything
+- **Arrays:** a 1 mm base with electrodes; number along each side, spacing, electrode length, with or without corners, turn, and the side the wires leave from (only noted down). The size is worked out from these: 10 x 10 at 400 µm is 4 x 4 mm. Shown as an outline on the skull; inside a craniotomy that is cut through, as a 3D model with its top 0.5 mm under the bone. You get a warning for any array that is not fully inside a craniotomy
+- **Chamber cap:** "Show cap" on a chamber shows a translucent lid over it (off by default), with holes for the four set screws that lock it in the groove; those are shown with **Show screws**. Drag it up to lift it off; the screws back out and go with it. It is never exported
+- **Array pedestal:** "Show pedestal" on a pedestal base shows the one the arrays connect to (off by default). Height, flange and neck are the published ones for a 128-channel CerePort, the rest is estimated from a photo. The eight machine screws that hold it are shown with **Show screws** and go with it when it is lifted; their size (M1.6, 4 mm) is assumed. It is never exported. On top of it: the cap, or a CerePlex E, E256 or W headstage, at their published sizes (the screw wheels and the cap are estimates). Drag the pedestal, or what is on it, up to lift it off and down to put it back; drag the base to move everything
+- **Wires:** drawn by hand. Click along the skull, double-click to finish; drag a dot to move it, or any other place on the wire to add one. Thickness, and a colour out of eight that stay apart for the colour-blind, or any other. The length is shown. You get a warning for a wire that runs under a strap or a headpost. Never exported
+- **Show screws** (button at the bottom right): a blue model of the VOI screw, 7 mm long, in every strap hole, and the machine screws of array pedestals and the set screws in the caps of chambers. Right-click one in a strap to remove it, or an empty hole to put it back. This only changes the picture and the warnings about that screw: the hole stays in the design and in the exports
 - **Dimensions:** strap thickness and width, headpost base diameter and height (the height is also in the options of a headpost, and shared by all of them), fillet where straps meet components
 - **Screws:** hole diameter, countersink diameter and angle, screwdriver diameter. Defaults suit VOI 2.7 mm titanium cortical screws with a 2.4 mm cruciform head (TI ST 270.07A, 270.08A)
 - **Fit:** clearance to bone, minimum bone thickness, how tight a valley to span

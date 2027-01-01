@@ -1,6 +1,7 @@
 // The 3D view: skull, markings and the fitted design. Knows nothing about the mouse or the panels.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { about, severe } from '../src/checks.js';
 import { BASE, electrodes, seat } from '../src/array.js';
@@ -8,11 +9,15 @@ import { TOPS, turnedBy, wheelOutline } from '../src/headstages.js';
 import { cutDepth, cutWall, sheet } from '../src/craniotomy.js';
 import { halves, markFrame, halfSize } from '../src/marks.js';
 import arrayPedestal from '../src/array-pedestal.json';
+import screwMesh from '../src/screw.json';
+import machineScrews from '../src/machine-screws.json';
+import { anyTurn, backedOut, headTop, isOut, pedestalScrews } from '../src/screws.js';
+import { wirePath } from '../src/wire.js';
 import chamberCap from '../src/chamber-cap.json';
 import postMesh from '../src/post-mesh.json';
 import { fromHead } from '../src/up.js';
 import { mad, mul, dot, cross, unit } from '../src/vec.js';
-import { $, deg, state, view } from './state.js';
+import { $, deg, legs, state, view } from './state.js';
 
 // ---------- scene ----------
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -43,7 +48,7 @@ const sheetMats = [[0, 0.36, 0.33], [0.47, 0.58, 0.46]].map((c) => new THREE.Mes
 const needle = new THREE.CylinderGeometry(0.04, 0.008, 1, 6).rotateX(Math.PI / 2).translate(0, 0, -0.5);       // 1 mm long, down from the base
 /** cast: of the same skull, for the sides of holes cut through it. */
 export function setBone(geometry, cast) {
-  boneCast = cast; renew(walls, holes, []); renew(models, arrays, []);
+  boneCast = cast; renew(walls, holes, []); renew(models, arrays, []); renew(tubes, wires, []);
   if (boneMesh) { scene.remove(boneMesh); boneMesh.geometry.dispose(); }
   geometry.computeVertexNormals(); boneMesh = new THREE.Mesh(geometry, boneMat); boneMesh.visible = view.skull; scene.add(boneMesh);
 }
@@ -75,9 +80,9 @@ boneMat.onBeforeCompile = (s) => {
       diffuseColor.rgb = mix(diffuseColor.rgb, c, on); if (on > 0.0) diffuseColor.a = max(diffuseColor.a, 0.75); }`);
 };
 /** Meshes by what they are made from (JSON), made again only for those that changed. */
-function renew(have, group, wanted, build) {
+function renew(have, group, wanted, build, drop = () => {}) {
   const now = new Set(wanted.map((k) => JSON.stringify(k)));
-  for (const [key, m] of have) if (!now.has(key)) { m.geometry.dispose(); m.children.forEach((c) => c.dispose()); group.remove(m); have.delete(key); }
+  for (const [key, m] of have) if (!now.has(key)) { m.geometry.dispose(); drop(m); m.children.forEach((c) => c.dispose()); group.remove(m); have.delete(key); }
   for (const key of now) if (!have.has(key) && boneCast) { const m = build(JSON.parse(key)); have.set(key, m); group.add(m); }
 }
 const form = ({ shape, size, angle, point, normal }) => ({ shape, size, angle, point, normal });
@@ -106,6 +111,33 @@ const paintArrays = () => renew(models, arrays, state.arrays.map(recipe), arrayM
 export const asModels = () => state.arrays.map((a) => !modelOf(a)?.userData.flat);
 /** The first array a ray meets: { o, t: its distance }, or null. */
 export function arrayHit(ray) { const h = ray.intersectObjects([...models.values()].filter((m) => m.visible), false)[0]; return h ? { o: state.arrays.find((a) => modelOf(a) === h.object), t: h.distance } : null; }
+// Wires are tubes on the skull. The one that is selected or being drawn has dots at its points, to take hold of.
+const wires = new THREE.Group(), tubes = new Map(), dots = new THREE.Group(), ball = new THREE.SphereGeometry(1, 20, 14); scene.add(wires, dots);
+const [dotMat, dotHot] = ['#ffffff', '#ffd23f'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.4 }));
+const drawnAs = (w) => ({ points: w.points, color: w.color, width: w.width, lit: w === view.hot });
+function tube({ lit, ...w }) {
+  const path = wirePath(boneCast, w), at = path.map((q) => new THREE.Vector3(...q.point)), r = w.width / 2, ends = [at[0], at.at(-1)].map((p) => new THREE.SphereGeometry(r, 12, 8).translate(p.x, p.y, p.z));
+  const line = new THREE.CatmullRomCurve3(at), m = new THREE.Mesh(mergeGeometries([new THREE.TubeGeometry(line, at.length, r, 12), ...ends]), new THREE.MeshStandardMaterial({ color: w.color, roughness: 0.55, emissive: w.color, emissiveIntensity: lit ? 0.35 : 0 }));
+  m.userData.path = path; return m;
+}
+const tubeOf = (w) => tubes.get(JSON.stringify(drawnAs(w)));
+/** The middle line of each wire, as shown. */
+export const wirePaths = () => state.wires.map((w) => tubeOf(w)?.userData.path ?? []);
+export const pathOf = (w) => tubeOf(w)?.userData.path ?? [];
+/** ahead: { point, normal } under the pointer while drawing, where the wire would go next. */
+export function paintWires(ahead = null) {
+  const d = view.draft, draft = d && { ...d, points: ahead ? [...d.points, ahead] : d.points }, all = [...state.wires, ...(draft?.points.length > 1 ? [draft] : [])];
+  renew(tubes, wires, all.map(drawnAs), tube, (m) => m.material.dispose());
+  const w = d ?? (state.wires.includes(view.selected) ? view.selected : null); dots.clear();
+  w?.points.forEach((q, i) => { const o = new THREE.Mesh(ball, view.hotDot === i && !d ? dotHot : dotMat); o.scale.setScalar(w.width / 2 + 0.55); o.position.set(...mad(q.point, q.normal, w.width / 2)); o.userData.dot = i; dots.add(o); });
+  dots.updateMatrixWorld(true); redraw();
+}
+/** The first wire a ray meets, or a dot of the selected one: { o, t: distance, dot: number or null, point }, or null. */
+export function wireHit(ray) {
+  const d = view.draft ? null : ray.intersectObjects(dots.children, false)[0], h = ray.intersectObjects([...tubes.values()], false)[0];
+  if (d && (!h || d.distance < h.distance + 2)) return { o: view.selected, t: d.distance, dot: d.object.userData.dot, point: d.point.toArray() };
+  const o = h && state.wires.find((w) => tubeOf(w) === h.object); return o ? { o, t: h.distance, dot: null, point: h.point.toArray() } : null;
+}
 export function paintMarks() {
   const all = state.craniotomies;
   all.forEach((k, i) => {
@@ -113,7 +145,7 @@ export function paintMarks() {
     markUniforms.kP.value[i].set(...k.point, halfSize(k)); markUniforms.kN.value[i].set(...n); markUniforms.kU.value[i].set(...u);
     markUniforms.kS.value[i].set(k.shape === 'circle' ? 0 : 1, lit ? 1 : 0, k.cut ? cutDepth(k) : 0);
   });
-  paintArrays(); paintWalls();
+  paintArrays(); paintWalls(); if (!view.draft) paintWires();
   markUniforms.kCount.value = all.length; redraw();
 }
 
@@ -152,10 +184,20 @@ const LAYERS = 4, layered = (color) => Array.from({ length: LAYERS }, (_, i) => 
 const PLAIN = layered('#8fa6c0'), WARN = layered('#e0a35c'), BAD = layered('#d9695f'), HOT = layered('#5f93d6');
 const holeMat = new THREE.MeshStandardMaterial({ color: '#6f859d', metalness: 0.2, roughness: 0.6, side: THREE.DoubleSide });
 const ready = ({ positions, index }) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); g.setIndex(index); g.computeVertexNormals(); return g; };
+/** Darkens what lies in the socket or cross of a screw, or it is hard to make out. inside: (x, y, z) => whether a point does. */
+function darken(g, inside) {
+  const at = g.attributes.position, shade = Array.from({ length: at.count }, (_, i) => (inside(at.getX(i), at.getY(i), at.getZ(i)) ? 0.12 : 1));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(shade.flatMap((x) => [x, x, x]), 3)); return g;
+}
 // The cap of a chamber, amber plastic that one can see through, and the pedestal of the arrays on a pedestal base: only for looks, they are in no export.
 const capGeometry = ready(chamberCap), amber = new THREE.MeshStandardMaterial({ color: '#f59a0c', roughness: 0.25, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
 const pedestalParts = [['body', '#a3a7ab', 0.3, 0.42], ['face', '#efe9d6', 0, 0.8], ['pads', '#b08d3c', 0.5, 0.45]].map(([k, color, metalness, roughness]) =>
   [ready(arrayPedestal[k]), new THREE.MeshStandardMaterial({ color, metalness, roughness, side: THREE.DoubleSide })]);
+// The screws that hold that pedestal, all eight in one piece, and the four set screws in the cap of a chamber.
+const steel = new THREE.MeshStandardMaterial({ color: '#d3d8dc', vertexColors: true, metalness: 0.4, roughness: 0.35, side: THREE.DoubleSide });
+const machineScrew = darken(ready(machineScrews.machine), (x, y, z) => z > 0.7 && z < 1.3 && Math.hypot(x, y) < 0.55), setScrew = darken(ready(machineScrews.set), (x, y, z) => x > 13 && x < 14 && Math.hypot(y, z + 4) < 0.55);
+pedestalParts.push([mergeGeometries(pedestalScrews().map(({ point, dir }, k) => machineScrew.clone().rotateZ(anyTurn(k)).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...dir))).translate(...point))), steel]);
+const setScrews = [0, 1, 2, 3].map((k) => ({ g: setScrew.clone().translate(0, 0, 4).rotateX(anyTurn(k, 1)).translate(0, 0, -4).rotateZ(k * Math.PI / 2), out: [Math.round(Math.cos(k * Math.PI / 2)), Math.round(Math.sin(k * Math.PI / 2)), 0] }));
 const [black, darker, silver] = [['#33363a', 0.55], ['#1d1f22', 0.7], ['#c4c8cc', 0.5]].map(([color, roughness]) => new THREE.MeshStandardMaterial({ color, roughness }));
 /** The cap or headstage on it: [geometry, material] of each piece, made once. */
 const tops = Object.fromEntries(Object.entries(TOPS).map(([key, { box, plate, wheel: w }]) => {
@@ -167,6 +209,24 @@ const tops = Object.fromEntries(Object.entries(TOPS).map(([key, { box, plate, wh
     [new RoundedBoxGeometry(l + 0.1, b + 0.1, plate, 2, 0.25).translate(0, 0, w.to + line + plate / 2), silver]]];
 }));
 export const part = new THREE.Group(); scene.add(part);
+
+// The screws in the holes of the straps: shown on demand, only for looks.
+const screws = new THREE.Group(), screwGeometry = ready(screwMesh), screwMat = new THREE.MeshStandardMaterial({ color: '#2f6fd0', vertexColors: true, metalness: 0.35, roughness: 0.4, side: THREE.DoubleSide }); scene.add(screws);
+darken(screwGeometry, (x, y, z) => z < -0.05 && z > -0.81 && Math.hypot(x, y) < 1.34);
+/** The strap of the design that a fitted one was made from. */
+const strapOf = (kind, i) => (kind === 'strap' ? legs()[i]?.f : state.straps[i]);
+export function paintScrews() {
+  screws.children.forEach((o) => o.dispose()); screws.clear(); redraw();
+  for (const o of part.children) if (o.userData.screw) o.visible = view.screws;            // those of array pedestals and of the caps of chambers
+  if (!drawn || !view.screws) return;
+  const all = [['strap', drawn.feet], ['free', drawn.free]].flatMap(([kind, list]) => list.flatMap((f, i) => f.holes.map((h, j) => ({ kind, i, j, h })))).filter((q) => !isOut(strapOf(q.kind, q.i), q.j));
+  if (!all.length) return;
+  const o = new THREE.InstancedMesh(screwGeometry, screwMat, all.length), one = new THREE.Matrix4(), turn = new THREE.Quaternion(), own = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), size = new THREE.Vector3(1, 1, 1), up = headTop(drawn.params);
+  all.forEach(({ kind, i, j, h }, k) => o.setMatrixAt(k, one.compose(new THREE.Vector3(...mad(h.point, h.normal, up)), turn.setFromUnitVectors(Z, new THREE.Vector3(...h.normal)).multiply(own.setFromAxisAngle(Z, anyTurn(i, j, kind === 'free' ? 1 : 0))), size)));
+  o.userData.all = all; o.computeBoundingSphere(); screws.add(o); o.updateMatrixWorld(true);
+}
+/** The first screw a ray meets: { kind, i, j: strap and hole, t }, or null. */
+export function screwHit(ray) { const h = ray.intersectObjects(screws.children, false)[0]; return h ? { ...h.object.userData.all[h.instanceId], t: h.distance } : null; }
 
 let drawn = null;
 /** Shows a fitted design: the worker's preview message. */
@@ -183,9 +243,11 @@ export function draw(m) {
     const { pedestal, top } = state.components[i] ?? {}, onTop = tops[top] ?? [];
     if (c.type === 'pedestal' && pedestal) for (const [g, material] of [...pedestalParts, ...onTop]) {
       const o = new THREE.Mesh(g, material), k = onTop.findIndex((t) => t[0] === g);
-      Object.assign(o.userData, { kind: 'body', comp: i, looks: true, lift: k < 0 ? 'pedestalUp' : 'topUp', spins: k === 0 }); part.add(o);      // the wheel is the first piece
+      Object.assign(o.userData, { kind: 'body', comp: i, looks: true, lift: k < 0 ? 'pedestalUp' : 'topUp', spins: k === 0, screw: material === steel }); part.add(o);      // the wheel is the first piece
     }
-    if (c.type === 'chamber' && state.components[i]?.cap) { const o = new THREE.Mesh(capGeometry, amber); Object.assign(o.userData, { kind: 'body', comp: i, looks: true, lift: 'capUp' }); part.add(o); }
+    if (c.type === 'chamber' && state.components[i]?.cap) for (const { g, out } of [{ g: capGeometry }, ...setScrews]) {
+      const o = new THREE.Mesh(g, out ? steel : amber); Object.assign(o.userData, { kind: 'body', comp: i, looks: true, lift: 'capUp', out, screw: !!out }); part.add(o);
+    }
     if (c.type !== 'post') return;
     const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(postMesh.positions, 3)); b.setIndex(postMesh.index);
     // The shader works in skull coordinates, so the points themselves are moved. Turn 0: flat front away from 90 degrees.
@@ -212,18 +274,19 @@ export function draw(m) {
   const open = m.components.filter((c) => c.bore);
   holeUniforms.boreCount.value = open.length;
   open.forEach((c, i) => { holeUniforms.boreP.value[i].set(...c.base, c.bore - 0.03); holeUniforms.boreN.value[i].set(...c.axis); });
-  stand();
+  stand(); paintScrews();
   paint(); redraw();
 }
 /** Puts the caps of chambers, the pedestals and what is on those at the height they are lifted to. */
 export function stand() {
   for (const o of part.children) {
-    const { comp, lift, spins } = o.userData, c = drawn?.components[comp], s = state.components[comp];
+    const { comp, lift, spins, out } = o.userData, c = drawn?.components[comp], s = state.components[comp];
     if (!lift || !c || !s) continue;
     const top = lift === 'topUp', up = s.topUp ?? 0, a = top ? ((s.topTurned ? 90 : 0) + (spins ? turnedBy(up) : 0)) / deg : 0;
     const x = mad(mul(c.xref, Math.cos(a)), cross(c.axis, c.xref), Math.sin(a));
     o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...[x, cross(c.axis, x), c.axis].map((v) => new THREE.Vector3(...v))));
     o.position.set(...mad(c.base, c.axis, c.height + (top ? (s.pedestalUp ?? 0) + up : s[lift] ?? 0)));
+    if (out) o.position.add(new THREE.Vector3(...out).multiplyScalar(backedOut(s.capUp ?? 0)).applyQuaternion(o.quaternion));
   }
   part.updateMatrixWorld(true); redraw();        // so it can be grabbed before the next frame is drawn
 }

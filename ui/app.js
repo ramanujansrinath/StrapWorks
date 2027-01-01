@@ -11,10 +11,12 @@ import { findPlace, guessUp, sitsOn, skullSized, startPlace } from '../src/place
 import { about, severe, tally } from '../src/checks.js';
 import { UPS, fromHead, topOf } from '../src/up.js';
 import { alongAxis, clearAngle, moved, stretch } from '../src/handle.js';
+import { isOut, setScrew, withoutScrews } from '../src/screws.js';
+import { COLORS, NEW_WIDTH, partAt, wireWarnings } from '../src/wire.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
-import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, labelOf, legs, marks, state, view, wrap } from './state.js';
-import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, stand, renderer, resize, setBone, setUp, showBone, arrayHit, asModels } from './scene.js';
-import { badges, closeMenu, forget, make, objectMenu, render, reveal, skullMenu, strapMenu, syncAll } from './sidebar.js';
+import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, isWire, labelOf, legs, marks, state, view, wrap } from './state.js';
+import { boneMat, camera, controls, draw, look, paint, paintMarks, part, redraw, stand, renderer, resize, setBone, setUp, showBone, arrayHit, asModels, paintScrews, paintWires, pathOf, screwHit, wireHit, wirePaths } from './scene.js';
+import { badges, closeMenu, forget, make, objectMenu, render, reveal, screwMenu, skullMenu, strapMenu, syncAll } from './sidebar.js';
 
 let skull = null, skullInfo = null, skullBytes = null, shown = null;
 /** A direction in the head's own axes (side, back, up) -> file coordinates. */
@@ -56,7 +58,10 @@ function update(quick = false) {
 }
 /** Adds what is on a craniotomy, and arrays that are not in one, to the warnings of the last fit. These never keep anything from being saved or exported. */
 function checkMarks() {
-  if (shown) shown.warnings = [...withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, { ...shown, straps: shown.free }, state.craniotomies)), ...arrayWarnings(skull.cast, state.arrays, state.craniotomies)];
+  if (!shown) return;
+  const gone = new Set(), all = { ...shown, straps: shown.free };
+  for (const [list, own] of [[shown.feet, legs().map((l) => l.f)], [shown.free, state.straps]]) list.forEach((f, i) => f.holes.forEach((h, j) => { h.out = isOut(own[i], j); if (h.out) gone.add(`${f.label} hole ${j + 1}`); }));
+  shown.warnings = [...withoutScrews(withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, all, state.craniotomies)), gone), ...arrayWarnings(skull.cast, state.arrays, state.craniotomies), ...wireWarnings(wirePaths(), all)];
 }
 let recheck = 0;
 /** After any change to the markings. */
@@ -104,9 +109,29 @@ function intoCraniotomy(a) {
   }
   return false;
 }
-function insert(o, list) { list.push(o); render(); select(o); isMark(o) ? marksChanged() : update(); }
+const drawnOnly = (o) => isMark(o) || isWire(o);         // nothing has to be fitted again for these
+function insert(o, list) { list.push(o); render(); select(o); drawnOnly(o) ? marksChanged() : update(); }
+
+/** Drawing a wire: every click on the skull adds a point, until it is finished or given up. */
+function startDrawing() {
+  closeMenu(); select(null); document.activeElement?.blur(); if (!view.skull) showSkull(true, view.clear);
+  const used = state.wires.map((w) => w.color), [, color] = COLORS.find(([, c]) => !used.includes(c)) ?? COLORS[used.length % COLORS.length];
+  view.draft = { points: [], color, width: state.wires.at(-1)?.width ?? NEW_WIDTH }; $('drawing').hidden = false; el.style.cursor = 'crosshair';
+}
+function endDrawing(keep) {
+  const w = view.draft; if (!w) return;
+  view.draft = null; $('drawing').hidden = true; el.style.cursor = '';
+  if (keep && w.points.length > 1) insert(w, state.wires); else paintWires();
+}
+function drawTo() {
+  const h = boneHit(), last = view.draft.points.at(-1); if (!h || (last && len(sub(h.point, last.point)) < 0.5)) return;
+  view.draft.points.push({ point: h.point, normal: skullNormal(h.point) }); paintWires();
+}
+$('drawn').onclick = () => endDrawing(true); $('undrawn').onclick = () => endDrawing(false);
+
 function addNew(key) {
   if (!skull) return;
+  endDrawing(true); if (key === 'wires') { startDrawing(); return; }
   const mark = { craniotomies: { shape: 'circle', size: 5, angle: 0 }, arrays: { ...NEW_ARRAY } }[key];
   const o = mark ?? (key === 'straps' ? { angle: 0, holes: 5 } : null) ?? { type: key, tilt: [0, 0], turn: 0, feet: key === 'post' ? [90, -30, -150].map((angle) => ({ angle, holes: 2 })) : [], lock: false };
   if ((key === 'arrays' && intoCraniotomy(o)) || settleIn(o)) insert(o, state[key] ?? state.components);
@@ -116,7 +141,7 @@ function duplicate(o) {
   if ((state.arrays.includes(o) && intoCraniotomy(copy)) || settleIn(copy)) insert(copy, [state.straps, state.craniotomies, state.arrays].find((l) => l.includes(o)) ?? state.components);
 }
 function remove(o) {
-  const list = [state.components, state.straps, state.craniotomies, state.arrays].find((l) => l.includes(o)), mark = isMark(o);
+  const list = [state.components, state.straps, state.craniotomies, state.arrays, state.wires].find((l) => l.includes(o)), mark = drawnOnly(o);
   list.splice(list.indexOf(o), 1); view.selected = view.hot = null; view.hotLeg = null; closeMenu();
   if (!mark) checks.warnings = checks.notes = [];       // their numbers no longer fit
   render(); mark ? marksChanged() : update();
@@ -140,7 +165,7 @@ const boneHit = () => {
 };
 /** The part of the design under the pointer: { kind: 'strap' | 'body' | 'free', leg, comp, free, point }. */
 function partHit() {
-  const h = ray.intersectObjects(part.children, false).find((x) => x.object.userData.kind && !(shown && !shown.components[x.object.userData.comp]?.bore && inBore(shown.components, x.point.toArray())));
+  const h = ray.intersectObjects(part.children, false).find((x) => x.object.visible && x.object.userData.kind && !(shown && !shown.components[x.object.userData.comp]?.bore && inBore(shown.components, x.point.toArray())));
   if (!h) return null;
   const b = view.skull ? boneHit() : null, u = h.object.userData;
   return (b && b.t < h.distance - 0.5 && !boneMat.transparent) || !(u.kind === 'free' ? state.straps[u.free] : state.components[u.comp]) || (u.kind === 'strap' && !legs()[u.leg]) ? null : { ...u, point: h.point.toArray() };
@@ -172,9 +197,25 @@ function endAt(f, p) {
   const [a, b] = [f.startCentre, f.endCentre].map((q) => len(sub(p, q))), long = len(sub(f.endCentre, f.startCentre)) + P().footWidth;
   return Math.min(a, b) < Math.min(6, long / 4) ? (a < b ? 0 : 1) : null;
 }
+/** The wire under the pointer, or a dot of the selected one, if the bone does not hide it. */
+function wireAt() {
+  const h = wireHit(ray), b = h && view.skull && !boneMat.transparent ? boneHit() : null;
+  return h && (!b || b.t > h.t - 0.5) ? h : null;
+}
+/** The screw hole under the pointer while the screws are shown, whether there is a screw in it or not: { f: the strap, j: which hole, label }. */
+function screwAt() {
+  if (!view.screws || !shown) return null;
+  const found = (kind, i, j) => ({ f: kind === 'free' ? state.straps[i] : legs()[i].f, j, label: `${(kind === 'free' ? shown.free : shown.feet)[i].label} screw ${j + 1}` });
+  const p = partHit(), h = screwHit(ray), b = h && view.skull && !boneMat.transparent ? boneHit() : null;
+  if (h && (!b || b.t > h.t - 0.5) && (!p || len(sub(p.point, ray.ray.origin.toArray())) > h.t - 3)) return found(h.kind, h.i, h.j);
+  if (p?.kind !== 'strap' && p?.kind !== 'free') return null;
+  const i = p.kind === 'free' ? p.free : p.leg, j = (p.kind === 'free' ? shown.free : shown.feet)[i].holes.findIndex((q) => len(reject(sub(p.point, q.point), q.normal)) < P().csinkDiameter / 2);
+  return j < 0 ? null : found(p.kind, i, j);
+}
 /** What the pointer is on: a component (and which strap, or which part that lifts off it), a free strap (and which end), a marking, or null. */
 function target() {
-  const a = arrayAt(), p = partHit(), h = p && a && len(sub(p.point, ray.ray.origin.toArray())) > a.t ? null : p;
+  const a = arrayAt(), p = partHit(), h = p && a && len(sub(p.point, ray.ray.origin.toArray())) > a.t ? null : p, w = wireAt();
+  if (w && (!h || len(sub(h.point, ray.ray.origin.toArray())) > w.t) && (h || !a || a.t > w.t)) return { o: w.o, leg: null, dot: w.dot, wire: w.point };
   if (h?.kind === 'free') return { o: state.straps[h.free], leg: null, end: endAt(shown.free[h.free], h.point) };
   if (h) return { o: state.components[h.comp], leg: h.kind === 'strap' ? h.leg : null, lift: h.lift };
   const k = a?.o ?? markAt(boneHit()?.point) ?? markOverHole();
@@ -211,16 +252,19 @@ function liftAt(c, e, flat) {
 let drag = null, press = null, right = null;
 const el = renderer.domElement, still = (a, e) => a && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 4;
 el.addEventListener('contextmenu', (e) => e.preventDefault());
+// If some text was selected before, the browser would drag the picture of the canvas along instead, and never say that the button was let go.
+for (const type of ['mousedown', 'dragstart']) el.addEventListener(type, (e) => e.preventDefault());
 el.addEventListener('pointerdown', (e) => {
   closeMenu(); document.activeElement?.blur();
   press = right = null;
   const at = { x: e.clientX, y: e.clientY };
   if (e.button === 2 || (e.button === 0 && e.ctrlKey)) { right = at; return; }        // moving on pans the view
   if (e.button !== 0) return;
-  aim(e); press = at;
+  aim(e); press = at; if (view.draft) return;                                           // a click adds a point, moving on turns the view
   const t = target();
   if (!t) return;                                                                      // an orbit, or a click on nothing
   e.stopImmediatePropagation(); el.setPointerCapture(e.pointerId); controls.enabled = false;
+  if (isWire(t.o)) { drag = { mode: 'wire', o: t.o, dot: t.dot, at: t.wire }; return; }
   if (t.leg !== null) { const { c, f } = legs()[t.leg]; drag = { mode: 'swing', o: c, f, from: pointerAngle(c), start: f.angle }; return; }
   if (t.end != null) {
     const f = fittedStrap(t.o), [x, y] = onScreen(f.ends[t.end]);        // that end is pulled, the other one stays
@@ -232,11 +276,13 @@ el.addEventListener('pointerdown', (e) => {
   drag = { mode: isMark(t.o) ? 'mark' : 'move', o: t.o, dx: x - e.clientX, dy: y - e.clientY };
 }, { capture: true });
 el.addEventListener('pointermove', (e) => {
+  if (drag && !e.buttons) { drop(); press = right = null; }                              // let go without us being told
   if (!drag) {
     if (e.buttons) return;
+    if (view.draft) { aim(e); const h = view.draft.points.length ? boneHit() : null; paintWires(h && { point: h.point, normal: skullNormal(h.point) }); return; }
     aim(e); const t = target(), leg = t?.leg ?? null, o = leg === null ? t?.o ?? null : null;
     el.style.cursor = t ? (t.end != null ? 'crosshair' : t.lift ? 'ns-resize' : 'grab') : '';
-    if (leg !== view.hotLeg || o !== view.hot) { view.hotLeg = leg; view.hot = o; hover(); }
+    if (leg !== view.hotLeg || o !== view.hot || (t?.dot ?? null) !== view.hotDot) { view.hotLeg = leg; view.hot = o; view.hotDot = t?.dot ?? null; hover(); }
     return;
   }
   if (press && still(press, e)) return;
@@ -247,6 +293,11 @@ el.addEventListener('pointermove', (e) => {
     if (a === null || drag.from === null) { drag.from ??= a; return; }
     drag.f.angle = Math.round(wrap(drag.start + a - drag.from) * 10) / 10;
     syncAll(); update(true); return;
+  }
+  if (drag.mode === 'wire') {
+    aim(e); const h = boneHit(); if (!h) return;
+    if (drag.dot === null) { drag.dot = partAt(pathOf(c), drag.at) + 1; c.points.splice(drag.dot, 0, { point: h.point, normal: skullNormal(h.point) }); view.selected = c; view.hotDot = drag.dot; }      // pulled anywhere else: a new point there
+    c.points[drag.dot] = { point: h.point, normal: skullNormal(h.point, c.points[drag.dot].normal) }; syncAll(); marksChanged(); return;
   }
   if (drag.mode === 'lift') {
     aim(e); const at = liftAt(drag.on, e, drag.flat); if (at === null) return;
@@ -268,24 +319,34 @@ el.addEventListener('pointermove', (e) => {
 });
 const drop = () => {
   if (!drag) return;
-  const refit = !['mark', 'lift'].includes(drag.mode) && !press;
+  const refit = !['mark', 'lift', 'wire'].includes(drag.mode) && !press;
   drag = null; controls.enabled = true; el.style.cursor = '';
   if (refit) update(false);
 };
 el.addEventListener('pointerup', (e) => {
   const o = drag?.o ?? null, click = still(press, e), options = still(right, e);
+  if (view.draft) {
+    const again = click && view.draft.at && still(view.draft.at, e) && e.timeStamp - view.draft.when < 400; press = right = null;
+    if (again || options) endDrawing(true); else if (click) { aim(e); drawTo(); Object.assign(view.draft, { at: { x: e.clientX, y: e.clientY }, when: e.timeStamp }); }
+    return;
+  }
   drop(); press = right = null;
   if (click) select(o);
   if (options) {
-    aim(e); const t = target();
+    aim(e); const s = screwAt(); if (s) { screwMenu(e, s.label, !isOut(s.f, s.j), (there) => { setScrew(s.f, s.j, there); paintScrews(); marksChanged(); }); return; }
+    const t = target();
     if (t) select(t.o, false);
-    if (!t) boneHit() && skull ? skullMenu(e) : 0; else t.leg === null ? objectMenu(e, t.o) : strapMenu(e, t.leg);
+    if (!t) boneHit() && skull ? skullMenu(e) : 0; else t.leg === null ? objectMenu(e, t.o, t.dot) : strapMenu(e, t.leg);
   }
 });
 el.addEventListener('pointercancel', () => { press = right = null; drop(); });
 el.addEventListener('pointerleave', () => { if (!drag && (view.hot || view.hotLeg !== null)) { view.hot = view.hotLeg = null; hover(); } });
 controls.addEventListener('change', closeMenu);
 addEventListener('keydown', (e) => {
+  if (view.draft && e.target.tagName !== 'INPUT') {
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); endDrawing(e.key === 'Enter'); return; }
+    if (e.key === 'Backspace') { e.preventDefault(); view.draft.points.pop(); paintWires(); return; }
+  }
   if (e.key === 'Enter' && $('menu').contains(e.target) && e.target.tagName === 'INPUT') closeMenu();
   if (e.key !== 'Escape') return;
   if (!$('menu').hidden) closeMenu(); else openPanel(null);
@@ -310,12 +371,13 @@ document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => {
   const [x, y, z] = VIEWS[b.dataset.view], dir = head([x, y, z]);
   look(b.dataset.view !== 'top' && lookingFrom(dir) ? head([-x, -y, z]) : dir, 190, middle());        // a second click: the back, or the other side
 }; });
+$('screws').onclick = () => { view.screws = !view.screws; $('screws').setAttribute('aria-pressed', view.screws); closeMenu(); paintScrews(); };
 $('tool-checks').append(badges(() => tally(checks.warnings)));
 
 function setChecks(warnings, notes = []) {
   Object.assign(checks, { warnings, notes });
   const line = (text, cls) => {
-    const o = [...state.components, ...state.straps, ...state.arrays].find((c) => about(labelOf(c), text)), li = make('li', { className: cls });
+    const o = [...state.components, ...state.straps, ...state.arrays, ...state.wires].find((c) => about(labelOf(c), text)), li = make('li', { className: cls });
     if (!o) { li.textContent = capital(text); return li; }
     li.append(make('button', { textContent: capital(text), title: 'Show it', onclick: () => {        // light up the component, or just the strap
       const n = shown ? shown.feet.findIndex((f) => about(f.label, text)) : -1;
@@ -413,8 +475,8 @@ function useSkull(bytes, info, fresh = true) {
   return new Promise((done) => setTimeout(() => {
     try {
       const pos = parseBinarySTL(bytes, info.scale), forWorker = pos.slice(), same = skullBytes === bytes, f = same ? info.scale / skullInfo.scale : 1, asMade = same && untouched();
-      closeMenu(); view.selected = view.hot = view.hotLeg = null;
-      if (same) for (const o of [...state.components, ...state.straps, ...marks()]) o.point = mul(o.point, f); else { state.components = []; state.straps = []; state.craniotomies = []; state.arrays = []; forget(); started = JSON.stringify(state); }
+      endDrawing(false); closeMenu(); view.selected = view.hot = view.hotLeg = null;
+      if (same) for (const o of [...state.components, ...state.straps, ...marks(), ...state.wires.flatMap((w) => w.points)]) o.point = mul(o.point, f); else { state.components = []; state.straps = []; state.craniotomies = []; state.arrays = []; state.wires = []; forget(); started = JSON.stringify(state); }
       skull = new Skull(pos); skullBytes = bytes; const again = fresh && (!same || asMade);           // the top of the head is judged in mm, so again at the new size
       skullInfo = { ...info, up: (same && asMade ? null : info.up) ?? knownUp(info.name) ?? guessUp(skull) }; setUp(skullInfo.up); $('up').value = skullInfo.up;
       if (asMade) started = JSON.stringify(state);
@@ -488,6 +550,7 @@ $('loadFile').onchange = async (e) => {
       } else if (!skull || !sitsOn(skull.cast, j)) throw new Error(`it was made on "${j.skull.name}". Open that skull first, whatever it is called now, then load the design`);
     } else if (Math.abs(j.skull.scale / skullInfo.scale - 1) > 1e-6) await useSkull(skullBytes, { ...skullInfo, unit: undefined, scale: j.skull.scale }, false);
     if (j.skull.up && j.skull.up !== skullInfo.up) turnTo(j.skull.up);
+    endDrawing(false);
     for (const k of Object.keys(state)) state[k] = j[k];
     view.selected = view.hot = view.hotLeg = null; closeMenu(); forget(); fileNote(null);
     $('name').value = $('stepName').value = f.name.replace(/(\.design)?\.json$/, '');

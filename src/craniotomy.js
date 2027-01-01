@@ -45,7 +45,7 @@ const over = (line, points, w) => {
 /**
  * Warnings about everything that is on a craniotomy. Only a chamber may be, with all of the craniotomy in its opening.
  * They never stop anything: straps and screws over it are right when they hold the bone that was taken out.
- * @param design  { components, feet, straps, params } as fitted; feet and straps with a `profile` or, shorter, a `line`
+ * @param design  { components, feet, straps, params } as fitted; feet and straps with a `profile` or, shorter, a `line`. holes: `out` if they have no screw
  */
 export function craniotomyWarnings(cast, { components, feet, straps, params: P }, craniotomies) {
   const out = [];
@@ -59,7 +59,7 @@ export function craniotomyWarnings(cast, { components, feet, straps, params: P }
     }
     const wide = grown(k, P.holeDiameter / 2), w = P.footWidth / 2;
     for (const f of [...feet, ...straps]) {
-      const screws = f.holes.map((h, j) => (insideMark(wide, h.point) ? j + 1 : 0)).filter(Boolean);
+      const screws = f.holes.map((h, j) => (!h.out && insideMark(wide, h.point) ? j + 1 : 0)).filter(Boolean);
       screws.forEach((j) => out.push(`${f.label} hole ${j}: is on ${who}, no bone to hold the screw`));
       if (screws.length) continue;
       const own = components[f.part], bare = own ? open.filter((p) => offAxis(own, p) > own.radius) : open;      // under its own component is that one's business

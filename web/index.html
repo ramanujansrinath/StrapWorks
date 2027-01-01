@@ -61,9 +61,14 @@
   </div>
   <div class="panel" id="panel-help" hidden>
     <header><h2>Help</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
-    <dl><dt>Drag a component</dt><dd>move it</dd><dt>Drag its strap</dt><dd>swing it</dd><dt>Drag a cap, a pedestal or a headstage</dt><dd>up to lift it off, down to put it back</dd><dt>Drag a free strap</dt><dd>by its middle to move it, by an end to swing it or make it longer or shorter</dd><dt>Right-click anything</dt><dd>its options: tilt, turn, straps, hide the skull</dd><dt>Drag elsewhere</dt><dd>turn the view</dd><dt>Right-drag</dt><dd>shift the view</dd><dt>Scroll</dt><dd>zoom</dd></dl>
+    <dl><dt>Drag a component</dt><dd>move it</dd><dt>Drag its strap</dt><dd>swing it</dd><dt>Drag a cap, a pedestal or a headstage</dt><dd>up to lift it off, down to put it back</dd><dt>Drag a free strap</dt><dd>by its middle to move it, by an end to swing it or make it longer or shorter</dd><dt>Drag a wire</dt><dd>by one of its dots to move that point, anywhere else to add one</dd><dt>Right-click a screw</dt><dd>remove it, or put it back (while screws are shown)</dd><dt>Right-click anything</dt><dd>its options: tilt, turn, straps, hide the skull</dd><dt>Drag elsewhere</dt><dd>turn the view</dd><dt>Right-drag</dt><dd>shift the view</dd><dt>Scroll</dt><dd>zoom</dd></dl>
+  </div>
+  <div id="drawing" hidden>
+    <span>Click along the skull to draw the wire. Double-click to finish, Backspace takes back a point.</span>
+    <button id="drawn">Done</button><button id="undrawn">Cancel</button>
   </div>
   <div id="views" role="group" aria-label="View">
+    <button id="screws" aria-pressed="false" data-tip="Show screws" aria-label="Show screws"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10.5 7h3v3.5H17v3h-3.5V17h-3v-3.5H7v-3h3.5z"/></svg></button>
     <button data-view="top" data-tip="View from the top" aria-label="View from the top"><svg viewBox="0 0 24 24"><path class="face" d="M12 3l8 4.5-8 4.5-8-4.5z"/><path d="M4 7.5v9l8 4.5 8-4.5v-9M12 12v9"/></svg></button>
     <button data-view="front" data-tip="View from the front; again: from the back" aria-label="View from the front; again: from the back"><svg viewBox="0 0 24 24"><path class="face" d="M4 7.5l8 4.5v9l-8-4.5z"/><path d="M4 7.5L12 3l8 4.5v9L12 21M12 12l8-4.5"/></svg></button>
     <button data-view="side" data-tip="View from the side; again: from the other side" aria-label="View from the side; again: from the other side"><svg viewBox="0 0 24 24"><path class="face" d="M20 7.5L12 12v9l8-4.5z"/><path d="M20 7.5L12 3 4 7.5v9l8 4.5M12 12L4 7.5"/></svg></button>

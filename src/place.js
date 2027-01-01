@@ -23,8 +23,8 @@ export function soundSite(cast, p, up, room, reach = room) {
 }
 
 /** Was this design made on this skull? Everything built then stands on the bone: for skulls whose file has a new name. */
-export function sitsOn(cast, { components, straps, craniotomies, arrays }) {
-  const all = components.length + straps.length ? [...components, ...straps] : [...craniotomies, ...arrays];        // a marking may be over a hole
+export function sitsOn(cast, { components, straps, craniotomies, arrays, wires = [] }) {
+  const all = components.length + straps.length ? [...components, ...straps] : [...craniotomies, ...arrays, ...wires.flatMap((w) => w.points)];        // a marking may be over a hole
   return all.length > 0 && all.every(({ point, normal }) => { const d = cast(mad(point, unit(normal), 5), mul(unit(normal), -1), 10); return d !== null && Math.abs(d - 5) < 0.3; });
 }
 

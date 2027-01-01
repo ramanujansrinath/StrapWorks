@@ -2,7 +2,7 @@
 //
 //   { app: 'strapworks', version: 3, skull: { name, scale, up? },
 //     components: [{ type: 'post' | 'chamber' | 'pedestal', point, normal, tilt: [a, b], turn, feet: [...], height?, lock?, pedestal?, top?, topTurned?, pedestalUp?, topUp? }],
-//     straps: [{ point, normal, angle, holes, interHoleGap? }], craniotomies: [...], arrays: [...], params }
+//     straps: [{ point, normal, angle, holes, interHoleGap? }], craniotomies: [...], arrays: [...], wires?: [...], params }
 //
 // skull.up: where the top of the head points in the file, '+z' if missing, see up.js.
 // point: on the skull. normal: of the skull there. tilt: degrees away from it. turn: degrees about the component's own axis.
@@ -13,11 +13,13 @@
 // pedestalUp, topUp: mm that they are shown lifted off what they stand on.
 // cap?, capUp? (chambers): the same for a chamber's cap, see scripts/chamber_cap.py.
 // straps: free-standing, straight, belonging to no component. point: their middle. angle: degrees about the normal. interHoleGap: mm.
-// craniotomies: markings on the skull, see marks.js. arrays: see array.js. params: only values that differ from DEFAULTS in conform.js.
+// noScrew? (on any strap): numbers, from 0, of the holes that are shown without a screw.
+// craniotomies: markings on the skull, see marks.js. arrays: see array.js. wires: only for looks, see wire.js. params: only values that differ from DEFAULTS in conform.js.
 import { asArray, soundArray } from './array.js';
 import { HEIGHTS, tilted, tiltOf } from './components.js';
 import { UPS } from './up.js';
 import { len, sub, unit } from './vec.js';
+import { soundWire } from './wire.js';
 
 export const VERSION = 3, TYPES = ['post', 'chamber', 'pedestal'];
 
@@ -42,11 +44,14 @@ export function checked(j) {
   for (const k of [...j.craniotomies, ...j.arrays]) if (!triple(k.point) || !triple(k.normal) || (k.shape !== 'grid' && !(k.size > 0))) throw new Error('the file is damaged: a marking is incomplete');
   j.arrays = j.arrays.map(asArray);
   if (!j.arrays.every(soundArray)) throw new Error('the file is damaged: an array is incomplete');
+  j.wires ??= [];                   // files from before there were any
+  if (!Array.isArray(j.wires) || !j.wires.every(soundWire)) throw new Error('the file is damaged: a wire is incomplete');
   return j;
 }
 
+const bare = ({ noScrew, ...f }) => f;
 /** A design in the current format -> what conform() takes. */
 export const fitInputs = ({ components, params, straps = [] }) => ({
-  components: components.map((c) => ({ type: c.type, point: c.point, axis: tilted(c.normal, c.tilt), turn: c.turn, feet: c.feet, ...(c.height !== undefined && HEIGHTS[c.type] ? { height: c.height } : {}) })), params,
-  straps: straps.map(({ normal, ...s }) => ({ ...s, axis: normal })),
+  components: components.map((c) => ({ type: c.type, point: c.point, axis: tilted(c.normal, c.tilt), turn: c.turn, feet: c.feet.map(bare), ...(c.height !== undefined && HEIGHTS[c.type] ? { height: c.height } : {}) })), params,
+  straps: straps.map(({ normal, ...s }) => ({ ...bare(s), axis: normal })),
 });
