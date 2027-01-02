@@ -2,6 +2,7 @@
 //   { shape: 'grid', point, normal, angle, nx, ny (electrodes along u and v), spacing, length, omitCorners, wires (the side they leave from) }
 // A marking like the craniotomies, see marks.js. Half a spacing of base is left around the outer electrodes, so 10 x 10 at 0.4 is 4 x 4 mm.
 import { arrayTop } from './craniotomy.js';
+import { onBrain } from './brain.js';
 import { halves, markFrame } from './marks.js';
 import { mad } from './vec.js';
 
@@ -23,10 +24,12 @@ export function describe(a) {
   const mm = (x) => String(Math.round(x * 100) / 100), [x, y] = halves(a), n = electrodes(a).length;
   return `${n} electrodes, ${mm(2 * x)} × ${mm(2 * y)} × ${mm(BASE)} mm`;
 }
-/** Where the model goes: the middle of the underside of its base, and its axes. Null unless it is in a craniotomy that is cut: then it is only outlined on the skull. */
-export function seat(cast, a, craniotomies) {
+/** Where the model goes: the middle of the underside of its base, and its axes. On the brain if there is one under it, otherwise just under the bone.
+ * Null unless it is in a craniotomy that is cut: then it is only outlined on the skull. brain: its cast, or null. */
+export function seat(cast, a, craniotomies, brain = null) {
   const { n, u, v } = markFrame(a), top = arrayTop(cast, a, craniotomies);
-  return top === null ? null : { point: mad(a.point, n, top - BASE), n, u, v };
+  if (top === null) return null;
+  return (brain && onBrain(brain, a)) ?? { point: mad(a.point, n, top - BASE), n, u, v };
 }
 /** Arrays used to be plain squares: they become grids of the same size. */
 export const asArray = ({ size, shape, ...k }) => (shape === 'grid' ? { ...k, shape } : { ...NEW_ARRAY, ...k, nx: within(Math.round(size / 0.4), LIMITS.n), ny: within(Math.round(size / 0.4), LIMITS.n) });

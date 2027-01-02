@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { about, severe } from '../src/checks.js';
 import { BASE, electrodes, seat } from '../src/array.js';
+import { depthOf } from '../src/brain.js';
 import { TOPS, turnedBy, wheelOutline } from '../src/headstages.js';
 import { cutDepth, cutWall, sheet } from '../src/craniotomy.js';
 import { halves, markFrame, halfSize } from '../src/marks.js';
@@ -54,15 +55,16 @@ export function setBone(geometry, cast) {
   if (boneMesh) { scene.remove(boneMesh); boneMesh.geometry.dispose(); }
   geometry.computeVertexNormals(); boneMesh = new THREE.Mesh(geometry, boneMat); boneMesh.visible = view.skull; scene.add(boneMesh);
 }
-/** The brain is only for looks. It lies in the skull's coordinates, in the same units. */
-let brainMesh = null;
-export function setBrain(positions) {
+/** The brain is never exported: it is looked at, and arrays rest on it. It lies in the skull's coordinates, in the same units. brain: a Skull made from it, or null. */
+let brainMesh = null, brainCast = null;
+export function setBrain(brain) {
+  brainCast = brain?.cast ?? null; renew(models, arrays, []);
   if (brainMesh) { scene.remove(brainMesh); brainMesh.geometry.dispose(); brainMesh.material.dispose(); brainMesh = null; }
-  if (positions) {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(positions, 3)); g.computeVertexNormals(); g.computeBoundingBox();
+  if (brain) {
+    const g = brain.geometry; g.computeVertexNormals();
     brainMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#d99a8f', roughness: 0.8, side: THREE.DoubleSide })); brainMesh.visible = view.brain; scene.add(brainMesh);
   }
-  redraw(); return brainMesh?.geometry.boundingBox;
+  redraw();
 }
 export function showBrain(shown) { view.brain = shown; if (brainMesh) brainMesh.visible = shown; redraw(); }
 export function showBone(shown, clear) {
@@ -85,7 +87,7 @@ export function setArea(a) {
 }
 export function paintArea() { areaUniforms.aOn.value = areaUniforms.aMap.value && (view.area || view.held) ? 1 : 0; redraw(); }
 
-// Craniotomies are painted onto the skull in its shader, so they follow the bone exactly. Arrays are outlined by a thin sheet on it; where it is cut away they are models under the bone.
+// Craniotomies are painted onto the skull in its shader, so they follow the bone exactly. Arrays are outlined by a thin sheet on it; where it is cut away they are models on the brain or, without one, under the bone.
 export const MAX_MARKS = 24;
 const vecs = (T) => ({ value: Array.from({ length: MAX_MARKS }, () => new T()) });
 const markUniforms = { kP: vecs(THREE.Vector4), kN: vecs(THREE.Vector3), kU: vecs(THREE.Vector3), kS: vecs(THREE.Vector3), kCount: { value: 0 } };
@@ -129,17 +131,19 @@ function arraySheet(a) {
   b.addGroup(0, g.edge, 0); b.addGroup(g.edge, g.index.length - g.edge, 1); const m = new THREE.Mesh(b, sheetMats); m.userData.flat = true; m.visible = view.skull; return m;
 }
 function arrayModel(a) {
-  const s = seat(boneCast, a, a.cuts); if (!s) return arraySheet(a);
+  const s = seat(boneCast, a, a.cuts, brainCast); if (!s) return arraySheet(a);
   const [x, y] = halves(a), at = electrodes(a), one = new THREE.Matrix4();
   const m = new THREE.Mesh(new THREE.BoxGeometry(2 * x, 2 * y, BASE).translate(0, 0, BASE / 2), a.lit ? baseLit : baseMat), pins = new THREE.InstancedMesh(needle, electrodeMat, at.length);
   at.forEach(([p, q], i) => pins.setMatrixAt(i, one.makeScale(1, 1, a.length).setPosition(p, q, 0))); pins.raycast = () => {};
-  m.quaternion.setFromRotationMatrix(one.makeBasis(...[s.u, s.v, s.n].map((v) => new THREE.Vector3(...v)))); m.position.set(...s.point); m.add(pins); m.updateMatrixWorld(true);
+  m.quaternion.setFromRotationMatrix(one.makeBasis(...[s.u, s.v, s.n].map((v) => new THREE.Vector3(...v)))); m.position.set(...s.point); m.add(pins); m.updateMatrixWorld(true); if (s.half) m.userData.down = depthOf(a, s);
   return m;
 }
 const modelOf = (a) => models.get(JSON.stringify(recipe(a)));
 const paintArrays = () => renew(models, arrays, state.arrays.map(recipe), arrayModel);
 /** For each array, whether it is shown as a model and not just outlined. */
 export const asModels = () => state.arrays.map((a) => !modelOf(a)?.userData.flat);
+/** How far below the outside of the skull an array lies on the brain, mm, or null if it does not. */
+export const onBrainAt = (a) => modelOf(a)?.userData.down ?? null;
 /** The first array a ray meets: { o, t: its distance }, or null. */
 export function arrayHit(ray) { const h = ray.intersectObjects([...models.values()].filter((m) => m.visible), false)[0]; return h ? { o: state.arrays.find((a) => modelOf(a) === h.object), t: h.distance } : null; }
 // Wires are tubes on the skull. The one that is selected or being drawn has dots at its points, to take hold of.

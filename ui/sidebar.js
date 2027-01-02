@@ -7,7 +7,7 @@ import { MAX_HOLES } from '../src/handle.js';
 import { DEFAULTS } from '../src/conform.js';
 import { CAP_NEEDS, DOVETAIL, MOST_TILT, MOUNTS, SPECS, isDovetail, limitsOf } from '../src/components.js';
 import { COLORS, WIDTHS, lengthOf } from '../src/wire.js';
-import { MAX_CHAMBERS, MAX_MARKS, pathOf } from './scene.js';
+import { MAX_CHAMBERS, MAX_MARKS, onBrainAt, pathOf } from './scene.js';
 
 export const SECTIONS = [
   { key: 'post', title: 'Headposts' }, { key: 'craniotomies', title: 'Craniotomies' }, { key: 'chamber', title: 'Chambers' }, { key: 'pedestal', title: 'Pedestal bases' },
@@ -115,7 +115,7 @@ function arrayFields(a) {
   const put = (k, by, limits, whole) => (v) => { a[k] = within(whole ? Math.round(v) : v / by, limits); actions.repaint(); };
   const value = (name, k, limits, { by = 1, ...more }) => number(`${labelOf(a)} ${name}`, () => a[k] * by, put(k, by, limits, by === 1 && limits === LIMITS.n), { min: limits[0] * by, ...more });
   const side = make('select', { onchange: () => { a.wires = side.value; } }, ...SIDES.map((s) => new Option(s.replace('-', '−').toUpperCase(), s))); side.setAttribute('aria-label', `${labelOf(a)} side the wires leave from`); live(side, () => { side.value = a.wires; });
-  const about = make('span', { className: 'note' }); live(about, () => { about.textContent = describe(a); });
+  const about = make('span', { className: 'note' }); live(about, () => { const d = onBrainAt(a); about.textContent = `${describe(a)}${d === null ? '' : `. On the brain, ${d.toFixed(1)} mm below the outside of the skull`}`; });
   return [
     field('Electrodes X', value('electrodes along X', 'nx', LIMITS.n, {})), field('Y', value('electrodes along Y', 'ny', LIMITS.n, {})),
     field('Spacing, µm', value('spacing, micrometres', 'spacing', LIMITS.spacing, { by: 1000, step: 50 })), field('Length, mm', value('electrode length, mm', 'length', LIMITS.length, { step: 0.1 })),

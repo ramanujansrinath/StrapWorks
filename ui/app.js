@@ -66,7 +66,7 @@ function checkMarks() {
     const d = depths(area, o, P()), w = labelOf(o); if (!o.type) return out(Math.min(d.body, ...d.straps)) ? [`${w}: reaches out${far}`] : [];
     return [...(out(d.body) ? [`${w}: reaches out${far}`] : []), ...d.straps.flatMap((x, i) => (out(x) ? [`${w} strap ${i + 1}: reaches out${far}`] : []))];
   });
-  shown.warnings = [...outside, ...withoutScrews(withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, all, state.craniotomies)), gone), ...arrayWarnings(skull.cast, state.arrays, state.craniotomies), ...wireWarnings(wirePaths(), all)];
+  shown.warnings = [...outside, ...withoutScrews(withCraniotomies(shown.fit, craniotomyWarnings(skull.cast, all, state.craniotomies)), gone), ...arrayWarnings(skull.cast, state.arrays, state.craniotomies, brain?.cast), ...wireWarnings(wirePaths(), all)];
 }
 let recheck = 0;
 /** After any change to the markings. */
@@ -110,7 +110,7 @@ function settleIn(o) {
 /** Puts a new array into the selected craniotomy, or else the first with room for it. */
 function intoCraniotomy(a) {
   for (const k of [...state.craniotomies].sort((x, y) => (y === view.selected) - (x === view.selected))) {
-    const f = placeInside(skull.cast, k, a, state.arrays); if (f) { Object.assign(a, f); return true; }
+    const f = placeInside(skull.cast, k, a, state.arrays, brain?.cast); if (f) { Object.assign(a, f); return true; }
   }
   return false;
 }
@@ -181,7 +181,8 @@ function markAt(p) {
 }
 /** The array under the pointer, if the bone does not hide it: { o, t }. */
 function arrayAt() {
-  const h = arrayHit(ray), b = h && view.skull && !boneMat.transparent ? boneHit() : null;
+  const h = arrayHit(ray), b = h && view.skull && !boneMat.transparent ? boneHit() : null, r = ray.ray;
+  if (h && view.brain && brain?.cast && (brain.cast(r.origin.toArray(), r.direction.toArray()) ?? Infinity) < h.t - 0.05) return null;       // behind the brain
   return h && (!b || b.t > h.t - 0.05 || state.craniotomies.some((k) => k.cut && insideMark(k, b.point))) ? h : null;
 }
 /** The point of the skull under the pointer for something that is dragged. Over a hole in the scan, one level with where it was, not the far side of the head. */
@@ -554,16 +555,17 @@ async function relist() {
 window.addEventListener('focus', () => relist().catch(() => {}));          // without the server the lists just stay as they are
 
 // ---------- brain ----------
-let brain = null, brainAsk = 0;            // { bytes, name }, in the coordinates and units of the skull
-/** Draws it at the scale of the skull. */
+let brain = null, brainAsk = 0;            // { bytes, name, cast: once it is drawn }, in the coordinates and units of the skull
+/** Draws it at the scale of the skull, and sets the arrays on it. */
 function drawBrain() {
   view.hasBrain = false; $('brainNote').textContent = ''; $('brainNote').classList.remove('alert');
-  if (!brain) { setBrain(null); return; }
+  if (!brain) { setBrain(null); marksChanged(); return; }
   try {
-    const b = setBrain(parseBinarySTL(brain.bytes, skullInfo.scale)), at = b.min.toArray().map((v, i) => (v + b.max.toArray()[i]) / 2); view.hasBrain = true;
+    const b = new Skull(parseBinarySTL(brain.bytes, skullInfo.scale)), at = b.min.map((v, i) => (v + b.max[i]) / 2); setBrain(b); brain.cast = b.cast; view.hasBrain = true;
     const out = at.some((v, i) => v < skull.min[i] || v > skull.max[i]);
     $('brainNote').textContent = out ? 'This brain is not inside this skull. Are they from the same scan?' : ''; $('brainNote').classList.toggle('alert', out);
   } catch (e) { setBrain(null); brain = null; $('brains').value = ''; $('brainNote').textContent = `Could not use this brain: ${e.message}`; $('brainNote').classList.add('alert'); }
+  marksChanged();
 }
 /** get: gives the file. Only the last one asked for is used. */
 async function useBrain(name, get) {

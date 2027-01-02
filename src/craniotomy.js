@@ -1,8 +1,9 @@
 // What metal is on a craniotomy, which arrays are not in one, and the sides of the hole when it is cut through the skull. Pure, no DOM.
 // Works the same whether it is only drawn, cut in the picture, or drawn around a hole that is already in the scan.
 import { offAxis } from './components.js';
+import { apart, edgeOf, onBrain } from './brain.js';
 import { grown, halfSize, halves, insideMark, markFrame } from './marks.js';
-import { add, sub, mul, mad, dot, len } from './vec.js';
+import { add, sub, mul, mad, dot, len, reject, unit } from './vec.js';
 
 const THICKEST = 12, VOID = 2, USUAL = 3, UNDER = 0.5;          // bone is never thicker than this, mm; narrower gaps in it are voids, not its inside. The top of an array is shown UNDER mm below it; USUAL: thickness where there is no bone to measure
 /** Points of the outline, closed, at most `step` mm apart: [across u, across v]. */
@@ -77,28 +78,34 @@ export function withCraniotomies(warnings, more) {
 const slack = (list) => list.map((k) => grown(k, 0.05));
 /** Is a marking, given by points of its edge, inside these craniotomies with all of it? */
 const within = (edge, list) => edge.every((p) => list.some((k) => insideMark(k, p)));
-/** Warnings about arrays that are not in a craniotomy, or not with all of their edge. */
-export function arrayWarnings(cast, arrays, craniotomies) {
-  const wide = slack(craniotomies);
-  return arrays.flatMap((a, i) => {
+/** Is all of an array on the brain under these craniotomies, looking straight down each? */
+const under = (s, list) => edgeOf(s).every((p) => list.some((k) => insideMark(k, add(k.point, reject(sub(p, k.point), unit(k.normal))))));
+/** Warnings about arrays that are not in a craniotomy, or not with all of their edge, and, with a brain, about how they lie on it. brain: its cast, or null. */
+export function arrayWarnings(cast, arrays, craniotomies, brain = null) {
+  const wide = slack(craniotomies), seats = arrays.map(() => null);
+  const out = arrays.flatMap((a, i) => {
     const edge = onSkull(cast, a, outline(a, 0.5)), touched = wide.map((k, j) => (edge.some((p) => insideMark(k, p)) || insideMark(a, k.point) ? j + 1 : 0)).filter(Boolean);
     if (!touched.length) return [`array ${i + 1}: is not in a craniotomy`];
-    return within(edge, wide) ? [] : [`array ${i + 1}: is not fully inside craniotomy ${touched.join(' or ')}`];
+    if (!within(edge, wide)) return [`array ${i + 1}: is not fully inside craniotomy ${touched.join(' or ')}`];
+    if (!brain) return [];
+    seats[i] = onBrain(brain, a); if (!seats[i]) return [`array ${i + 1}: has no brain under it`];
+    return under(seats[i], wide) ? [] : [`array ${i + 1}: lies partly under the bone beside craniotomy ${touched.join(' or ')}`];
   });
+  seats.forEach((s, i) => seats.forEach((t, j) => { if (i !== j && s && t && !apart(s, t, 0)) out.push(`array ${i + 1}: is in the space of array ${j + 1} on the brain`); }));
+  return out;
 }
-/** Are two arrays clear of each other? Seen from above, along the sides of either one. */
-function apart(a, b) {
-  const d = sub(b.point, a.point), [f, g] = [markFrame(a), markFrame(b)], half = (k, m, x) => halves(k)[0] * Math.abs(dot(m.u, x)) + halves(k)[1] * Math.abs(dot(m.v, x));
-  return [f.u, f.v, g.u, g.v].some((x) => Math.abs(dot(d, x)) > half(a, f, x) + half(b, g, x) + 0.1);
-}
-/** The free place for an array nearest the middle of a craniotomy: { point, normal }, or null if there is no room. */
-export function placeInside(cast, k, a, others) {
+const laid = (a) => ({ point: a.point, ...markFrame(a), half: halves(a) });
+/** The free place for an array nearest the middle of a craniotomy: { point, normal }, or null if there is no room. brain: its cast, if there is one: then it is also free there. */
+export function placeInside(cast, k, a, others, brain = null) {
   const { u, v } = markFrame(k), r = halfSize(k), n = 12, at = [];
   for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) at.push([r * i / n, r * j / n]);
   at.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+  const there = brain ? others.map((b) => onBrain(brain, b)).filter(Boolean) : [];
   for (const point of onSkull(cast, k, at)) {
     const put = { ...a, point, normal: k.normal };
-    if (others.every((b) => apart(put, b)) && !arrayWarnings(cast, [put], [k]).length) return { point, normal: k.normal };
+    if (!others.every((b) => apart(laid(put), laid(b))) || arrayWarnings(cast, [put], [k], brain).length) continue;
+    const s = there.length ? onBrain(brain, put) : null;
+    if (!s || there.every((b) => apart(s, b))) return { point, normal: k.normal };
   }
   return null;
 }

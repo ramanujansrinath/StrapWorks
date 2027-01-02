@@ -4,7 +4,6 @@ Design titanium implants that conform to a skull, from a CT scan (STL). Place he
 
 ## Work in progress
 
-- Set the arrays on the surface of the brain
 - Import your own hardware (STEP), including your own post
 
 ## Install
@@ -25,7 +24,7 @@ npm start
 
 Opens http://localhost:8765. Files are saved to `output/`.
 
-The skull button on the left opens a skull and, if you have one, its brain. Everything in `input/skull/` and `input/brain/` is listed there; **Open skull STL…** and **Open brain STL…** open any other file. A brain must have the coordinates and units of its skull. One with the same file name as the skull opens along with it. It is only for looks: tick **See through the skull** to see it, or look through a craniotomy.
+The skull button on the left opens a skull and, if you have one, its brain. Everything in `input/skull/` and `input/brain/` is listed there; **Open skull STL…** and **Open brain STL…** open any other file. A brain must have the coordinates and units of its skull. One with the same file name as the skull opens along with it. It is never exported, but arrays rest on it: tick **See through the skull** to see it, or look through a craniotomy.
 
 To make both from a CT and an MRI, press **Make from CT and MRI…** in the same panel. It starts [scan-prep](scan-prep/README.md), a separate app in this repository that needs installing once, in another tab. What you save there goes into `input/` and can be opened here with one click.
 
@@ -38,7 +37,7 @@ The app works out which way the head is lying. If it gets that wrong, set **Top 
 - **Their straps:** number, angle, screw holes, gap before the first hole, between holes and before the last
 - **Free-standing straps:** straight, anywhere on the skull; position, angle, screw holes, spacing. They join whatever they overlap
 - **Craniotomies:** circles and squares marked on the skull; size, turn, drawn only or cut through. You get a warning for any metal on one, unless it is fully inside a chamber's opening. The warnings never stop an export. If the scan already has a craniotomy, draw one over it to have it checked too
-- **Arrays:** a 1 mm base with electrodes; number along each side, spacing, electrode length, with or without corners, turn, and the side the wires leave from (only noted down). The size is worked out from these: 10 x 10 at 400 µm is 4 x 4 mm. Shown as an outline on the skull; inside a craniotomy that is cut through, as a 3D model with its top 0.5 mm under the bone. You get a warning for any array that is not fully inside a craniotomy
+- **Arrays:** a 1 mm base with electrodes; number along each side, spacing, electrode length, with or without corners, turn, and the side the wires leave from (only noted down). The size is worked out from these: 10 x 10 at 400 µm is 4 x 4 mm. Shown as an outline on the skull; inside a craniotomy that is cut through, as a 3D model. With a brain open it lies on the brain, straight in from its place on the skull and flat on the surface, bridging sulci; without one its top is 0.5 mm under the bone. You get a warning for any array that is not fully inside a craniotomy, has no brain under it, reaches under the bone beside the hole, or is in the space of another array on the brain
 - **Chamber cap:** "Show cap" on a chamber shows a translucent lid over it (off by default), with holes for the four set screws that lock it in the groove; those are shown with **Show screws**. Drag it up to lift it off; the screws back out and go with it. It is never exported
 - **Array pedestal:** "Show pedestal" on a pedestal base shows the one the arrays connect to (off by default). Height, flange and neck are the published ones for a 128-channel CerePort, the rest is estimated from a photo. The eight machine screws that hold it are shown with **Show screws** and go with it when it is lifted; their size (M1.6, 4 mm) is assumed. It is never exported. On top of it: the cap, or a CerePlex E, E256 or W headstage, at their published sizes (the screw wheels and the cap are estimates). Drag the pedestal, or what is on it, up to lift it off and down to put it back; drag the base to move everything
 - **Wires:** drawn by hand. Click along the skull, double-click to finish; drag a dot to move it, or any other place on the wire to add one. Thickness, and a colour out of eight that stay apart for the colour-blind, or any other. The length is shown. You get a warning for a wire that runs under a strap or a headpost. Never exported
