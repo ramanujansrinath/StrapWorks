@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Scan prep</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav id="tools" aria-label="Steps">
+  <button data-step="scans" data-tip="1. Scans" aria-label="1. Scans"><svg viewBox="0 0 24 24"><path d="M3 18V6h6l2 2.500h10V18z"/><path d="M8 13.200h8"/></svg></button>
+  <button data-step="skull" data-tip="2. Skull" aria-label="2. Skull"><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-8 8c0 2.600 1.200 4.300 3 5.500V19a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2.500c1.800-1.200 3-2.900 3-5.500a8 8 0 0 0-8-8zM10.500 17.500V20M13.500 17.500V20"/><circle cx="8.800" cy="11.300" r="1.700"/><circle cx="15.200" cy="11.300" r="1.700"/></svg></button>
+  <button data-step="cut" data-tip="3. Cut" aria-label="3. Cut"><svg viewBox="0 0 24 24"><path d="M5 13a7 7 0 0 1 14 0M2 16.500l20-3M6 19.500h12" /></svg></button>
+  <button data-step="brain" data-tip="4. Brain" aria-label="4. Brain"><svg viewBox="0 0 24 24"><path d="M12 5.500C10.500 3.500 7.500 4 7 6.200 4.700 6.600 4 9 5 10.700 3.300 12 3.600 15 5.600 15.800 5.800 18.300 9 19.500 12 18M12 5.500c1.500-2 4.500-1.500 5 .700 2.300.4 3 2.800 2 4.500 1.700 1.300 1.400 4.300-.6 5.100-.2 2.500-3.400 3.700-6.400 2.200M12 5.500V18M8.500 9c0 1.500 1.200 2 2 2M15.500 13c-1.300 0-2 .8-2 2"/></svg></button>
+  <button data-step="save" data-tip="5. Save" aria-label="5. Save"><svg viewBox="0 0 24 24"><path d="M4 4h12l4 4v12H4zM8 4v5h7V4M7.500 20v-6.500h9V20"/></svg></button>
+  <button id="home" data-tip="Back to StrapWorks" aria-label="Back to StrapWorks" hidden><svg viewBox="0 0 24 24"><path d="M10 6l-6 6 6 6M4 12h16"/></svg></button>
+</nav>
+<aside>
+  <div class="step" id="step-scans">
+    <h1>1. Scans</h1>
+    <p class="note">Pick the folder that holds the CT and the MRI. Folders inside it are searched too. Nothing in it is changed.</p>
+    <div class="row"><input id="folder" class="grow" placeholder="Folder" aria-label="Folder"><button id="choose" class="fit">Choose…</button></div>
+    <button id="openFolder" class="wide">Find scans</button>
+    <div id="found" hidden>
+      <h2>CT, for the skull</h2><div id="cts" class="list"></div>
+      <h2>MRI, for the brain</h2><div id="mris" class="list"></div>
+      <button id="load" class="wide main">Open these scans</button>
+    </div>
+  </div>
+  <div class="step" id="step-skull" hidden>
+    <h1>2. Skull</h1>
+    <p class="note">Everything brighter than the threshold is bone. The slices show it at once, the 3D view when you let go. Only the largest connected piece is kept.</p>
+    <div class="row"><label for="level">Bone threshold</label><input type="number" id="level" step="10"></div>
+    <input type="range" id="levelBar" min="100" max="1500" step="5" aria-label="Bone threshold">
+    <div class="row"><label for="fill">Fill gaps narrower than</label><input type="number" id="fill" min="0" max="5" step="0.5"><span class="unit">mm</span></div>
+    <p class="note">Closed hollows inside the bone are always filled.</p>
+    <div class="brush" data-part="skull"></div>
+    <button class="wide next" data-go="cut">Next: cut</button>
+  </div>
+  <div class="step" id="step-cut" hidden>
+    <h1>3. Cut</h1>
+    <p class="note">Draw a line across the skull, in a slice or in the 3D view: it is cut straight along your line of sight. Adjust it, then make the cut.</p>
+    <button id="draw" class="wide main">Draw a cut</button>
+    <div id="cuts"></div>
+    <p class="note" id="cutNote" hidden>Drag the arrows or rings in the 3D view to adjust the selected cut, or drag its line in a slice.</p>
+    <h2>Remove as well</h2>
+    <label class="check"><input type="checkbox" id="jaw" checked> The lower jaw</label>
+    <label class="check"><input type="checkbox" id="hollow" checked> Everything inside the skull</label>
+    <p class="note">Empties the braincase and makes spongy bone and sinuses solid, so only the surface is left. Loose pieces always go.</p>
+    <button id="makeCut" class="wide main">Make cut</button>
+    <p class="note" id="made" role="status" hidden></p>
+    <button id="toBrain" class="wide next" data-go="brain">Next: brain</button>
+  </div>
+  <div class="step" id="step-brain" hidden>
+    <h1>4. Brain</h1>
+    <p class="note alert" id="noMri">No MRI is open. Pick one in step 1, or go on without a brain.</p>
+    <div id="withMri">
+      <button id="align" class="wide main">Line up the MRI and find the brain</button>
+      <div id="aligned" hidden>
+        <p class="note">Check that the blue bone outline sits in the dark band around the brain.</p>
+        <button id="hand" class="wide" aria-pressed="false">Move the MRI by hand</button>
+        <div id="byHand" hidden><p class="note">Drag the MRI in any slice; turn it with ↺ and ↻ there.</p><button id="refine" class="wide">Line up from here</button></div>
+        <h2>Brain</h2>
+        <div class="row"><label for="brainLevel">Resolution</label><input type="number" id="brainLevel" step="1"></div>
+        <input type="range" id="brainBar" min="30" max="110" step="0.5" aria-label="Resolution">
+        <p class="note">Higher numbers improve sulcus definition.</p>
+        <div class="row"><label for="trim">Remove threads thinner than</label><input type="number" id="trim" min="0" max="6" step="0.5"><span class="unit">mm</span></div>
+        <div class="row"><label for="smooth">Smoothing</label><input type="number" id="smooth" min="0" max="2" step="0.1"><span class="unit">mm</span></div>
+        <div class="brush" data-part="brain"></div>
+      </div>
+    </div>
+    <button class="wide next" data-go="save">Next: save</button>
+  </div>
+  <div class="step" id="step-save" hidden>
+    <h1>5. Save</h1>
+    <div class="row"><label for="name">Name</label><input id="name" class="long"></div>
+    <label class="check"><input type="checkbox" id="saveSkull" checked> Skull</label>
+    <div class="row sub"><label for="skullTri">Triangles, thousands</label><input type="number" id="skullTri" min="50" max="3000" step="50" value="500"></div>
+    <label class="check"><input type="checkbox" id="saveBrain"> Brain</label>
+    <div class="row sub"><label for="brainTri">Triangles, thousands</label><input type="number" id="brainTri" min="50" max="1000" step="50" value="300"></div>
+    <div class="row"><label for="stand">Position</label><select id="stand"></select></div>
+    <p class="note" id="standNote"></p>
+    <button id="save" class="wide main">Save for StrapWorks</button>
+    <div id="saved" role="status"></div>
+  </div>
+</aside>
+<main id="views">
+  <div class="view" data-view="3d"><canvas id="canvas3d" tabindex="0"></canvas>
+    <div class="bar"><label class="check"><input type="checkbox" id="showSkull" checked> Skull</label><label class="check"><input type="checkbox" id="clear"> See-through</label><label class="check"><input type="checkbox" id="showBrain" checked> Brain</label><button class="big" title="Larger or smaller" aria-label="Enlarge the 3D view">⤢</button></div></div>
+  <div class="view" data-view="2"></div>
+  <div class="view" data-view="1"></div>
+  <div class="view" data-view="0"></div>
+  <div id="image" role="group" aria-label="Image in the slices" hidden><button data-image="ct" aria-pressed="true">CT</button><button data-image="mr" aria-pressed="false">MRI</button></div>
+  <div id="empty">Pick a folder with scans to begin</div>
+  <div id="busy" role="status" hidden></div>
+  <div id="error" role="alert" hidden><span></span><button class="flat" aria-label="Close">×</button></div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

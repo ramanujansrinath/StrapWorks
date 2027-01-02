@@ -240,5 +240,6 @@ export function strapMenu(e, n) {
   openMenu(e, `${capital(labelOf(c))} strap ${i + 1}`, make('div', { className: 'fields' }, ...STRAP_FIELDS.slice(0, 2).map(([k, t, step]) => field(t, strapField(c, f, k, step)))), entry('Remove strap', () => removeStrap(c, f)));
 }
 export function skullMenu(e) {
-  openMenu(e, 'Skull', entry(view.skull ? 'Hide' : 'Show', () => actions.skull(!view.skull, view.clear)), ...(view.skull ? [entry(view.clear ? 'Make solid' : 'Make translucent', () => actions.skull(true, !view.clear))] : []));
+  openMenu(e, 'Skull', entry(view.skull ? 'Hide' : 'Show', () => actions.skull(!view.skull, view.clear)), ...(view.skull ? [entry(view.clear ? 'Make solid' : 'Make translucent', () => actions.skull(true, !view.clear))] : []),
+    ...(view.hasBrain ? [entry(view.brain ? 'Hide brain' : 'Show brain', () => actions.brain(!view.brain))] : []));
 }

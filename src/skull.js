@@ -4,6 +4,7 @@ import { MeshBVH } from 'three-mesh-bvh';
 
 /** Parse a binary STL (ArrayBuffer) into a flat Float32Array of triangle vertices. */
 export function parseBinarySTL(buffer, scale = 1) {
+  if (buffer.byteLength < 84) throw new Error('Not a binary STL');
   const dv = new DataView(buffer);
   const n = dv.getUint32(80, true);
   if (buffer.byteLength < 84 + 50 * n) throw new Error('Not a binary STL, or the file is truncated');

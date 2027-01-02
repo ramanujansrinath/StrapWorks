@@ -1,0 +1,14 @@
+{
+  "name": "scan-prep",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild ui/app.js --bundle --format=esm --minify --outdir=web",
+    "test": ".venv/bin/python -m unittest discover -s test",
+    "start": "npm run build && .venv/bin/python server.py --open"
+  },
+  "dependencies": { "three": "0.188.0" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}

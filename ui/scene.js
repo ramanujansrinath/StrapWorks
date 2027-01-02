@@ -54,6 +54,17 @@ export function setBone(geometry, cast) {
   if (boneMesh) { scene.remove(boneMesh); boneMesh.geometry.dispose(); }
   geometry.computeVertexNormals(); boneMesh = new THREE.Mesh(geometry, boneMat); boneMesh.visible = view.skull; scene.add(boneMesh);
 }
+/** The brain is only for looks. It lies in the skull's coordinates, in the same units. */
+let brainMesh = null;
+export function setBrain(positions) {
+  if (brainMesh) { scene.remove(brainMesh); brainMesh.geometry.dispose(); brainMesh.material.dispose(); brainMesh = null; }
+  if (positions) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(positions, 3)); g.computeVertexNormals(); g.computeBoundingBox();
+    brainMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#d99a8f', roughness: 0.8, side: THREE.DoubleSide })); brainMesh.visible = view.brain; scene.add(brainMesh);
+  }
+  redraw(); return brainMesh?.geometry.boundingBox;
+}
+export function showBrain(shown) { view.brain = shown; if (brainMesh) brainMesh.visible = shown; redraw(); }
 export function showBone(shown, clear) {
   view.skull = shown; view.clear = clear; if (boneMesh) boneMesh.visible = shown;
   boneMat.transparent = clear; boneMat.opacity = clear ? 0.35 : 1; boneMat.depthWrite = !clear; boneMat.needsUpdate = true; holes.visible = shown; models.forEach((m) => { m.visible = shown || !m.userData.flat; });

@@ -1,0 +1,14 @@
+# Scans and everything made from them stay on this computer
+work/
+saved/
+*.dcm
+*.nrrd
+*.nii
+*.nii.gz
+*.mha
+*.stl
+
+.venv/
+__pycache__/
+node_modules/
+web/app.js

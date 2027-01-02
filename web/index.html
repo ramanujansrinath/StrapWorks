@@ -7,7 +7,7 @@
 </head>
 <body>
 <nav id="tools" aria-label="Tools">
-  <button data-panel="skull" aria-expanded="false" data-tip="Import skull" aria-label="Import skull"><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-8 8c0 2.6 1.2 4.3 3 5.500V19a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2.500c1.8-1.2 3-2.9 3-5.500a8 8 0 0 0-8-8zM12 13.800v1.200M10.5 17.500V20M13.5 17.500V20"/><circle cx="8.8" cy="11.3" r="1.7"/><circle cx="15.2" cy="11.3" r="1.7"/></svg></button>
+  <button data-panel="skull" aria-expanded="false" data-tip="Import skull and brain" aria-label="Import skull and brain"><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-8 8c0 2.6 1.2 4.3 3 5.500V19a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2.500c1.8-1.2 3-2.9 3-5.500a8 8 0 0 0-8-8zM12 13.800v1.200M10.5 17.500V20M13.5 17.500V20"/><circle cx="8.8" cy="11.3" r="1.7"/><circle cx="15.2" cy="11.3" r="1.7"/></svg></button>
   <hr>
   <button id="load" data-tip="Open design" aria-label="Open design"><svg viewBox="0 0 24 24"><path d="M3 18V6h6l2 2.500h8V11M3 18l3-7h16l-3 7z"/></svg></button>
   <button data-panel="design" aria-expanded="false" data-tip="Save design" aria-label="Save design"><svg viewBox="0 0 24 24"><path d="M4 4h12l4 4v12H4zM8 4v5h7V4M7.5 20v-6.500h9V20"/></svg></button>
@@ -20,7 +20,7 @@
 <main id="view">
   <canvas id="canvas"></canvas>
   <div class="panel" id="panel-skull" hidden>
-    <header><h2>Import skull</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
+    <header><h2>Import skull and brain</h2><button class="flat fold" aria-label="Close panel" title="Close">«</button></header>
     <div class="row"><label for="skulls">Skull</label><select id="skulls"></select></div>
     <div class="row"><label for="units">File units</label>
       <select id="units"><option value="1">mm</option><option value="10">cm</option><option value="1000">m</option><option value="25.4">inches</option></select></div>
@@ -30,6 +30,16 @@
     <p id="size" class="note"></p>
     <button id="openSkull" class="wide">Open skull STL…</button>
     <input type="file" id="skullFile" accept=".stl" hidden>
+    <hr>
+    <div class="row"><label for="brains">Brain</label><select id="brains"><option value="">None</option></select></div>
+    <label class="check"><input type="checkbox" id="brainShown" checked> Show brain</label>
+    <label class="check"><input type="checkbox" id="skullClear"> See through the skull</label>
+    <p id="brainNote" class="note"></p>
+    <button id="openBrain" class="wide">Open brain STL…</button>
+    <input type="file" id="brainFile" accept=".stl" hidden>
+    <hr>
+    <button id="scanPrep" class="wide">Make from CT and MRI…</button>
+    <p id="scanNote" class="note" role="status"></p>
   </div>
   <input type="file" id="loadFile" accept=".json" hidden>
   <div class="panel" id="panel-load" hidden>

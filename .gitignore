@@ -40,7 +40,10 @@ web/*.map
 .vscode/
 .idea/
 
-# Skull scans and part STLs: kept local, not published
+# Skulls and brains, such as those made by scan-prep: kept local, not published
+input/
+
+# Part STLs: kept local, not published
 reference/*.[sS][tT][lL]
 
 # Written by scripts/dovetail_kit.py

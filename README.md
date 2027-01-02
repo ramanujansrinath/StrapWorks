@@ -4,9 +4,8 @@ Design titanium implants that conform to a skull, from a CT scan (STL). Place he
 
 ## Work in progress
 
-- Import a brain model along with the skull, and set the arrays on its surface
+- Set the arrays on the surface of the brain
 - Import your own hardware (STEP), including your own post
-- A separate app that prepares the scans: point it at a folder of CT and MR scans (DICOM), and it extracts the skull and the brain. Clean them up, resample them so that they are light enough to work with, and cut away what is not needed: place a plane, remove one side of it
 
 ## Install
 
@@ -24,7 +23,11 @@ npm install
 npm start
 ```
 
-Opens http://localhost:8765. Load your skull with the skull button on the left, or put it in `reference/` to have it listed. Files are saved to `output/`.
+Opens http://localhost:8765. Files are saved to `output/`.
+
+The skull button on the left opens a skull and, if you have one, its brain. Everything in `input/skull/` and `input/brain/` is listed there; **Open skull STL…** and **Open brain STL…** open any other file. A brain must have the coordinates and units of its skull. One with the same file name as the skull opens along with it. It is only for looks: tick **See through the skull** to see it, or look through a craniotomy.
+
+To make both from a CT and an MRI, press **Make from CT and MRI…** in the same panel. It starts [scan-prep](scan-prep/README.md), a separate app in this repository that needs installing once, in another tab. What you save there goes into `input/` and can be opened here with one click.
 
 The app works out which way the head is lying. If it gets that wrong, set **Top of head** in the same panel. It turns the view only; exports keep the coordinates of the scan.
 

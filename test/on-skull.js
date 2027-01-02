@@ -11,7 +11,7 @@ import { KINDS, REFUSED, faults, layout, sites } from './layouts.js';
 import { SKULLS, load, present } from './skulls.js';
 
 export function testOn(k) {
-  const skip = !present(k) && `${SKULLS[k].file} is not in reference/`, { up, upIs } = SKULLS[k];
+  const skip = !present(k) && `${SKULLS[k].file} is not in input/skull/`, { up, upIs } = SKULLS[k];
   let s, at; const ready = () => { s ??= load(k); at ??= sites(s, SKULLS[k]); };
   test(`skull ${k}: is of the right size, the right way round`, { skip }, () => {
     ready(); const size = s.max.map((x, i) => x - s.min[i]);

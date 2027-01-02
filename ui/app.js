@@ -16,7 +16,7 @@ import { isOut, setScrew, withoutScrews } from '../src/screws.js';
 import { COLORS, NEW_WIDTH, partAt, wireWarnings } from '../src/wire.js';
 import { add, sub, mul, mad, dot, cross, unit, reject, len } from '../src/vec.js';
 import { P, $, actions, capital, checks, deg, empty, isMark, isStrap, isWire, labelOf, legs, marks, state, view, wrap } from './state.js';
-import { boneMat, camera, controls, draw, look, paint, paintMarks, part, paintArea, redraw, setArea, stand, renderer, resize, setBone, setUp, showBone, arrayHit, asModels, paintScrews, paintWires, pathOf, screwHit, wireHit, wirePaths } from './scene.js';
+import { boneMat, camera, controls, draw, look, paint, paintMarks, part, paintArea, redraw, setArea, stand, renderer, resize, setBone, setBrain, setUp, showBone, showBrain, arrayHit, asModels, paintScrews, paintWires, pathOf, screwHit, wireHit, wirePaths } from './scene.js';
 import { badges, closeMenu, forget, make, objectMenu, render, reveal, screwMenu, skullMenu, strapMenu, syncAll } from './sidebar.js';
 
 let skull = null, skullInfo = null, skullBytes = null, shown = null, area = null;      // area: where components may be, see area.js
@@ -153,8 +153,8 @@ function remove(o) {
 }
 function select(o, open = true) { view.selected = o; if (o && open) reveal(o); syncAll(); paintMarks(); }
 const hover = () => { paint(); paintMarks(); syncAll(); };
-Object.assign(actions, { update, repaint: marksChanged, fitted, add: addNew, duplicate, remove, select, hover, skull: showSkull, along: (c) => look(add(tilted(c.normal, c.tilt), head([0, -0.001, 0])), 190, c.point) });
-function showSkull(on, clear) { showBone(on, clear); $('showSkull').hidden = on; }
+Object.assign(actions, { update, repaint: marksChanged, fitted, add: addNew, duplicate, remove, select, hover, skull: showSkull, brain: brainOn, along: (c) => look(add(tilted(c.normal, c.tilt), head([0, -0.001, 0])), 190, c.point) });
+function showSkull(on, clear) { showBone(on, clear); $('showSkull').hidden = on; $('skullClear').checked = clear; }
 $('showSkull').onclick = () => showSkull(true, view.clear);
 
 // ---------- mouse: left moves things, right opens their options ----------
@@ -522,6 +522,7 @@ function useSkull(bytes, info, fresh = true) {
       skullInfo = { ...info, up: (same && asMade ? null : info.up) ?? knownUp(info.name) ?? guessUp(skull) }; setUp(skullInfo.up); $('up').value = skullInfo.up; findArea();
       if (asMade) started = JSON.stringify(state);
       setBone(skull.geometry, skull.cast); startWorker(forWorker);
+      if (same) drawBrain(); else brainFor(info.name);
       const s = skull.max.map((v, i) => v - skull.min[i]), odd = !skullSized(skull);
       $('size').textContent = `${s.map((v) => v.toFixed(1)).join(' × ')} mm${odd ? ': that is not skull-sized. Check the file units and the scale.' : ''}`;
       $('size').classList.toggle('alert', odd); if (odd) openPanel('skull');
@@ -538,19 +539,87 @@ function guessScale(bytes) {
   for (let i = 1; i < p.length; i += 3) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
   return hi - lo > 1000 ? 1 / 25.4 : 1;
 }
-async function fetchSkull(name) {
-  message(`Loading ${name}…`);
-  const r = await fetch(`/api/skull/${encodeURIComponent(name)}`);
-  if (!r.ok) throw new Error(`${name} is not in the reference folder`);
+async function fetchFile(kind, name) {
+  const r = await fetch(`/api/${kind}/${encodeURIComponent(name)}`);
+  if (!r.ok) throw new Error(`${name} is not in input/${kind}`);
   return r.arrayBuffer();
 }
-const listed = (n) => [...$('skulls').options].some((o) => o.value === n);
-function showUploaded(name) { if (!listed(name)) $('skulls').add(new Option(name, name)); $('skulls').value = name; }
+function fetchSkull(name) { message(`Loading ${name}…`); return fetchFile('skull', name); }
+const listed = (n, list = 'skulls') => [...$(list).options].some((o) => o.value === n);
+function showUploaded(name, list = 'skulls') { if (!listed(name, list)) $(list).add(new Option(name, name)); $(list).value = name; }
+/** What is in input/skull and input/brain. Again whenever the window is returned to, as scan-prep may have added some. */
+async function relist() {
+  for (const list of ['skulls', 'brains']) for (const n of await (await fetch(`/api/${list}`)).json()) if (!listed(n, list)) $(list).add(new Option(n, n));
+}
+window.addEventListener('focus', () => relist().catch(() => {}));          // without the server the lists just stay as they are
+
+// ---------- brain ----------
+let brain = null, brainAsk = 0;            // { bytes, name }, in the coordinates and units of the skull
+/** Draws it at the scale of the skull. */
+function drawBrain() {
+  view.hasBrain = false; $('brainNote').textContent = ''; $('brainNote').classList.remove('alert');
+  if (!brain) { setBrain(null); return; }
+  try {
+    const b = setBrain(parseBinarySTL(brain.bytes, skullInfo.scale)), at = b.min.toArray().map((v, i) => (v + b.max.toArray()[i]) / 2); view.hasBrain = true;
+    const out = at.some((v, i) => v < skull.min[i] || v > skull.max[i]);
+    $('brainNote').textContent = out ? 'This brain is not inside this skull. Are they from the same scan?' : ''; $('brainNote').classList.toggle('alert', out);
+  } catch (e) { setBrain(null); brain = null; $('brains').value = ''; $('brainNote').textContent = `Could not use this brain: ${e.message}`; $('brainNote').classList.add('alert'); }
+}
+/** get: gives the file. Only the last one asked for is used. */
+async function useBrain(name, get) {
+  const ask = ++brainAsk; brain = null; $('brains').value = name; 
+  if (name) {
+    $('brainNote').textContent = `Loading ${name}…`; $('brainNote').classList.remove('alert');
+    try { const bytes = await get(); if (ask !== brainAsk) return; brain = { bytes, name }; } catch (e) { if (ask === brainAsk) { drawBrain(); $('brains').value = ''; $('brainNote').textContent = e.message; $('brainNote').classList.add('alert'); } return; }
+  }
+  drawBrain();
+}
+/** A new skull comes with the brain of the same name, if there is one. */
+const brainFor = (name) => useBrain(listed(name, 'brains') ? name : '', () => fetchFile('brain', name));
+function brainOn(on) { showBrain(on); $('brainShown').checked = on; }
+$('brains').onchange = (e) => { const n = e.target.value; brainOn(true); useBrain(n, () => (opened.get(n) ?? { arrayBuffer: () => fetchFile('brain', n) }).arrayBuffer()); };
+$('skullClear').onchange = (e) => showSkull(true, e.target.checked);
+$('brainShown').onchange = (e) => brainOn(e.target.checked);
+const opened = new Map();                  // brains that are not in input/brain
+$('openBrain').onclick = () => $('brainFile').click();
+$('brainFile').onchange = (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  opened.set(f.name, f); showUploaded(f.name, 'brains'); brainOn(true); useBrain(f.name, () => f.arrayBuffer());
+};
 $('skulls').onchange = async (e) => {
   const name = e.target.value;
   try { const b = await fetchSkull(name); await useSkull(b, { name, scale: guessScale(b) }); } catch (x) { message(x.message); }
 };
 $('openSkull').onclick = () => $('skullFile').click();
+
+// ---------- scan-prep, in a tab of its own so that the design stays open ----------
+let scanPort = Number(sessionStorage.getItem('scanPort'));           // also after this page is loaded again
+const scanNote = (t, bad = false) => { $('scanNote').textContent = t; $('scanNote').classList.toggle('alert', bad); };
+$('scanPrep').onclick = async () => {
+  const tab = window.open('', 'scan-prep');                  // at once, or the browser blocks it; finds the tab again if it is still open
+  let fresh = true; try { fresh = tab.location.href === 'about:blank'; } catch { fresh = false; }
+  $('scanPrep').disabled = true; scanNote('Starting scan prep…');
+  try {
+    if (!tab) throw new Error('The browser blocked the new tab. Allow pop-ups for this page');
+    const r = await (await fetch('/api/scan-prep', { method: 'POST', body: '{}' })).json(); if (!r.ok) throw new Error(`Scan prep could not start: ${r.log}`);
+    scanPort = r.port; sessionStorage.setItem('scanPort', scanPort); if (fresh) tab.location.href = `http://${location.hostname}:${r.port}/?from=${location.port}`; tab.focus(); scanNote('Open in another tab. What you save there appears here.');
+  } catch (e) { if (fresh) tab?.close(); scanNote(e.message, true); }
+  $('scanPrep').disabled = false;
+};
+/** Opens what scan-prep saved. A design that was worked on is not thrown away unasked. */
+async function takeScans(s, b) {
+  await relist();
+  if (s && listed(s)) {
+    const open = async () => { $('skulls').value = s; brainOn(true); scanNote(''); const bytes = await fetchSkull(s); await useSkull(bytes, { name: s, scale: guessScale(bytes) }); };
+    if (!skull || untouched()) return open();
+    openPanel('skull'); scanNote(`${s} is ready. Opening it starts a new design; save this one first if you want to keep it.`);
+    const x = document.createElement('button'); x.className = 'wide main'; x.textContent = `Open ${s}`; x.onclick = () => open().catch((e) => message(e.message)); $('scanNote').append(x); x.focus();
+  } else if (b && listed(b, 'brains')) { brainOn(true); scanNote(''); await useBrain(b, () => fetchFile('brain', b)); }
+}
+window.addEventListener('message', (e) => {
+  if (!scanPort || e.origin !== `http://${location.hostname}:${scanPort}` || e.data?.app !== 'scan-prep') return;
+  e.source?.postMessage({ app: 'strapworks' }, e.origin); window.focus(); takeScans(e.data.skull, e.data.brain).catch((x) => message(x.message));
+});
 $('skullFile').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
@@ -627,10 +696,11 @@ render(); paramTable(); resize();
 window.designer = { state, view, checks, camera, controls, onScreen, asModels, get shown() { return shown; }, get busy() { return busy; } };   // for testing
 (async () => {
   try {
-    const names = await (await fetch('/api/skulls')).json();
-    names.forEach((n) => $('skulls').add(new Option(n, n)));
+    await relist(); const names = [...$('skulls').options].map((o) => o.value);
     if (!names.length) { message('Import a skull STL to begin'); openPanel('skull'); return; }
-    const first = names.find((n) => /skull/i.test(n)) ?? names[0];
+    const asked = new URLSearchParams(location.search), want = asked.get('skull'), lone = asked.get('brain'); if (location.search) history.replaceState(null, '', location.pathname);     // from scan-prep
+    const first = names.includes(want) ? want : names.find((n) => /skull/i.test(n)) ?? names[0];
     $('skulls').value = first; const b = await fetchSkull(first); await useSkull(b, { name: first, scale: guessScale(b) });
+    if (lone && !want) await takeScans(null, lone);
   } catch (e) { message(`Could not start: ${e.message}`); }
 })();

@@ -1,0 +1,9 @@
+pydicom
+pylibjpeg
+pylibjpeg-openjpeg
+pylibjpeg-libjpeg
+SimpleITK
+numpy
+scipy
+scikit-image
+fast-simplification

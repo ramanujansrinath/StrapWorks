@@ -1,36 +1,37 @@
-"""Local server: serves the UI, lists skulls in reference/, turns designs into STEP files.
+"""Local server: serves the UI, lists the skulls and brains in input/, turns designs into STEP files.
 
     python backend/server.py [--port 8765] [--open]
 Listens on this computer only.
 """
-import argparse, hashlib, json, os, re, subprocess, sys, tempfile, threading, webbrowser
+import argparse, atexit, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WEB, REF, OUT = (os.path.join(ROOT, d) for d in ('web', 'reference', 'output'))
+WEB, IN, OUT = (os.path.join(ROOT, d) for d in ('web', 'input', 'output'))
 UPLOADS = tempfile.mkdtemp(prefix='headpost-')
 EXPORT_LOCK = threading.Lock()
 EXPORT_LIMIT = 600                                    # seconds, for building and for checking each; the largest designs need about half of it
 
 
-def skulls():
-    return sorted(f for f in os.listdir(REF) if f.lower().endswith('.stl') 
-                  and not any(w in f.lower() for w in ('pedestal', 'ped base', 'chamber', 'headpost', 'hpt', 'feet')))   # parts, not skulls
+def listed(kind):
+    """The STL files in input/skull or input/brain."""
+    d = os.path.join(IN, kind)
+    return sorted((f for f in os.listdir(d) if f.lower().endswith('.stl') and not f.startswith('.')), key=str.lower) if os.path.isdir(d) else []
 
 
 def skull_path(skull):
-    """A skull is either a file in reference/ or one uploaded earlier in this session."""
+    """A skull is either a file in input/skull/ or one uploaded earlier in this session."""
     if re.fullmatch(r'[0-9a-f]{64}', str(skull.get('id', ''))):
         p = os.path.join(UPLOADS, skull['id'] + '.stl')
         if os.path.exists(p):
             return p
-        for n in skulls():                            # uploads are forgotten on restart; it may be one of ours
-            with open(os.path.join(REF, n), 'rb') as f:
+        for n in listed('skull'):                     # uploads are forgotten on restart; it may be one of ours
+            with open(os.path.join(IN, 'skull', n), 'rb') as f:
                 if hashlib.file_digest(f, 'sha256').hexdigest() == skull['id']:
-                    return os.path.join(REF, n)
+                    return os.path.join(IN, 'skull', n)
         return None
-    return os.path.join(REF, skull['name']) if skull.get('name') in skulls() else None
+    return os.path.join(IN, 'skull', skull['name']) if skull.get('name') in listed('skull') else None
 
 
 def free_name(name, ends=('.step', '.json')):
@@ -94,6 +95,48 @@ def save(req):
             'log': '\n'.join(t for t in log.split('\n') if not ok or t.startswith('WARNING'))}
 
 
+SCAN, SCAN_PORT, SCAN_LOCK = os.path.join(ROOT, 'scan-prep'), 8770, threading.Lock()
+
+
+def scan_answers():
+    """Whether scan-prep runs already. An error if something else has its place."""
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{SCAN_PORT}/api/progress', timeout=3) as r:
+            app = json.load(r).get('app')
+    except urllib.error.HTTPError:
+        app = None
+    except OSError:
+        return False
+    except ValueError:
+        app = None
+    if app != 'scan-prep 2':
+        raise ValueError(f'an older scan prep, or another program, is running on port {SCAN_PORT}. Stop it in its terminal with Ctrl-C, then try again')
+    return True
+
+
+def scan_prep():
+    """Starts scan-prep, which has its own Python, unless it runs already. It stops together with this server."""
+    with SCAN_LOCK:
+        if not scan_answers():
+            python = next((p for p in (os.path.join(SCAN, '.venv', *w) for w in (('bin', 'python'), ('Scripts', 'python.exe'))) if os.path.exists(p)), None)
+            if not python:
+                raise ValueError('scan prep is not installed yet. See scan-prep/README.md')
+            npm = shutil.which('npm')
+            built = npm and subprocess.run([npm, 'run', '-s', 'build'], cwd=SCAN, capture_output=True, timeout=60).returncode == 0
+            if not built and not os.path.exists(os.path.join(SCAN, 'web', 'app.js')):
+                raise ValueError('the page of scan prep could not be built. See scan-prep/README.md')
+            p = subprocess.Popen([python, 'server.py', '--port', str(SCAN_PORT)], cwd=SCAN); atexit.register(p.terminate)
+            for _ in range(120):
+                if p.poll() is not None:
+                    raise ValueError('scan prep stopped while starting. The terminal says why')
+                if scan_answers():
+                    break
+                time.sleep(.25)
+            else:
+                p.terminate(); raise ValueError('scan prep did not start')
+    return {'ok': True, 'port': SCAN_PORT}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=WEB, **k)
@@ -138,11 +181,11 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return
-        if self.path == '/api/skulls':
-            return self.reply(skulls())
-        if self.path.startswith('/api/skull/'):
-            n = unquote(self.path[len('/api/skull/'):])
-            return self.send_path(os.path.join(REF, n)) if n in skulls() else self.send_error(404)
+        if self.path in ('/api/skulls', '/api/brains'):
+            return self.reply(listed(self.path[5:-1]))
+        if m := re.match(r'/api/(skull|brain)/(.+)', self.path):
+            kind, n = m[1], unquote(m[2])
+            return self.send_path(os.path.join(IN, kind, n)) if n in listed(kind) else self.send_error(404)
         if self.path.startswith('/api/step/'):
             n = os.path.basename(unquote(self.path[len('/api/step/'):])) + '.step'
             p = os.path.join(OUT, n)
@@ -162,6 +205,11 @@ class Handler(SimpleHTTPRequestHandler):
                 with open(os.path.join(UPLOADS, h + '.stl'), 'wb') as f:
                     f.write(body)
                 return self.reply({'id': h})
+            if self.path == '/api/scan-prep':
+                try:
+                    return self.reply(scan_prep())
+                except (OSError, subprocess.SubprocessError, ValueError) as e:
+                    return self.reply({'ok': False, 'log': str(e)}, 503)
             if self.path == '/api/export':
                 return self.reply(export(json.loads(body)))
             if self.path == '/api/save':
@@ -174,13 +222,15 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--scan-port', type=int, default=SCAN_PORT)
     ap.add_argument('--open', action='store_true')
-    a = ap.parse_args()
+    a = ap.parse_args(); SCAN_PORT = a.scan_port
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), Handler)
     url = f'http://localhost:{a.port}/'
     print(f'StrapWorks: {url}  (Ctrl-C to stop)', flush=True)
     if a.open:
         webbrowser.open(url)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())        # also takes scan-prep down
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

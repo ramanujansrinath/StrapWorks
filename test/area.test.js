@@ -71,7 +71,7 @@ test('craniotomies and arrays stay in it with their whole outline', () => {
 test('upside down or underneath is never in it', () => {
   const f = localFrame(s.cast, down(0, 0), [0, 0, 1], 8); assert.ok(!fitsIn(a, make('post'), DEFAULTS, { point: f.point, normal: mul(f.normal, -1) })); assert.ok(!fitsIn(a, make('post'), DEFAULTS, { ...f, point: mad(f.point, f.normal, -30) }));
 });
-for (const k of Object.keys(SKULLS)) test(`skull ${k}: it covers the braincase, and all along its edge everything fits and nothing reaches out`, { skip: !present(k) && `${SKULLS[k].file} is not in reference/` }, () => {
+for (const k of Object.keys(SKULLS)) test(`skull ${k}: it covers the braincase, and all along its edge everything fits and nothing reaches out`, { skip: !present(k) && `${SKULLS[k].file} is not in input/skull/` }, () => {
   const s = load(k), { upIs } = SKULLS[k], a = safeArea(s, upIs), up = fromHead(upIs, [0, 0, 1]); assert.ok(size(a) > 4000 && size(a) < 5600, `${size(a)} mm²`);
   for (const o of [make('post'), make('chamber'), make('chamber', []), make('pedestal', [])]) for (const p of edgePoints(roomFor(a, o, DEFAULTS), 12)) {
     const f = localFrame(s.cast, p, up, o.type === 'post' ? 8 : 11), who = `${o.type} with ${o.feet.length} straps at ${p}`; assert.ok(fitsIn(a, o, DEFAULTS, f, 1), `${who}: ${JSON.stringify(depths(a, o, DEFAULTS, f))}`);

@@ -31,6 +31,8 @@ input[type=number]::-webkit-inner-spin-button { opacity:1; }        /* Chrome sh
 
 .panel { position:absolute; top:10px; left:10px; width:290px; max-height:calc(100% - 20px); overflow-y:auto; background:#fff; border:1px solid var(--line); border-radius:9px; padding:10px 14px 12px; box-shadow:0 4px 18px #1d273320; z-index:2; } .panel.large { width:370px; }
 .panel header { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; } .panel .fold { font-size:17px; }
+#panel-skull .check { margin:5px 0; }
+.panel hr { border:0; border-top:1px solid var(--line); margin:12px 0 8px; }
 #params .row { margin:3px 0; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; } dt { font-weight:600; } dd { margin:0; color:var(--soft); }
 table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
